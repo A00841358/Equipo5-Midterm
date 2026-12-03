@@ -30,15 +30,24 @@ python3 compare_knn.py     # logistic regression vs. KNN baseline
 ## Evaluation (numbers, tables and plots for the report)
 python3 evaluation.py                 # everything: detection, KNN, rewriting quality
 python3 evaluation.py --skip-knn      # faster, without the KNN comparison
+python3 evaluation.py --skip-determinism   # without retraining in new processes
 
 Outputs in results/: tables.md (all tables in Markdown), one .csv per table,
-time_vs_length.png, time_vs_dictionary.png, and config.json (seed, sample sizes, machine, git commit).
+time_vs_length.png, time_vs_dictionary.png, scalability.png, and config.json (seed, sample sizes, machine, git commit).
 Fixed setup: seed 42, the same 500 toxic comments from pairs_test (saved in results/sample_comments.csv).
+
+Tables: detection (naive vs Aho-Corasick), time vs length, time vs dictionary size,
+classification (logistic vs KNN), rewriting quality (incl. completeness), quality thresholds
+(met / not met, defined in CONFIG["quality_thresholds"]), scalability (100-2000 comments),
+consistency (repeated executions) and determinism (retrained in new processes with different
+PYTHONHASHSEED, plus the remaining sources of variation).
 
 Optional:
 - pip install matplotlib             -> plots
 - pip install sentence-transformers  -> meaning preservation with embeddings (otherwise n-gram cosine)
 - LLM baseline: send results/sample_comments.csv to the LLM, save a CSV with columns toxic,rewrite and run
   python3 evaluation.py --llm-csv data/llm_rewrites.csv
+  (pass 2+ CSVs from repeated runs of the same LLM to measure its consistency:
+   --llm-csv llm_1.csv llm_2.csv llm_3.csv)
   (or a local model: --llm-model google/flan-t5-base)
 - Independent toxicity scorer: --tox-model s-nlp/roberta_toxicity_classifier

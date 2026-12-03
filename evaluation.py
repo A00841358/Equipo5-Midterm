@@ -1,5 +1,5 @@
 """
-evaluation.py
+evaluation.py  (Persona 4: medición y comparación)
 
 Produce todos los números, tablas y gráficas del reporte:
 
@@ -26,6 +26,9 @@ Uso:
     python evaluation.py --llm-csv data/llm_rewrites.csv  # reescrituras del LLM ya generadas
     python evaluation.py --llm-model google/flan-t5-base  # LLM local con transformers
 
+Para el baseline del LLM con una API (ChatGPT, Claude, etc.): la primera corrida guarda
+results/sample_comments.csv. Pasen esos comentarios al LLM y guarden un CSV con columnas
+toxic,rewrite; luego corran con --llm-csv. Así el LLM se evalúa con la MISMA muestra.
 """
 import argparse
 import csv
