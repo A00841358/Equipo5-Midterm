@@ -1,0 +1,4 @@
+algorithm,comments,dictionary words,total time (ms),time per comment (us),peak memory (MB),preprocessing (ms),structure memory (MB),speedup vs naive
+"Naive (Python, re-read per word)",500,1641,1198.6842999995133,2397.3685999990266,0.42333,0.0,0.0,1.0
+"Naive (str.find, re-read per word)",500,1641,96.72479999971983,193.44959999943967,0.423186,0.0,0.0,12.392729682594178
+Aho-Corasick,500,1641,10.677899999791407,21.355799999582814,0.423186,16.594099999565515,2.580977,112.2584309670375
