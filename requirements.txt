@@ -1,0 +1,12 @@
+# Needed to download ParaDetox (hugging_face_download.py). Tested with datasets 5.2.0 and Python 3.12.
+datasets
+
+# Plots of evaluation.py
+matplotlib
+
+# Optional and large, only for evaluation.py. Remove the # to install them:
+# sentence-transformers   # meaning preservation with embeddings
+# transformers            # --llm-model and --tox-model
+
+# The classifier, the detector and the search (classify.py, knn.py, detection.py, search_llm.py)
+# only use the Python standard library. The LLM runs in Ollama, see README.md.
