@@ -26,3 +26,19 @@ After that, `python3 main.py` reuses the saved model.json.
 
 ## Evaluate and compare
 python3 compare_knn.py     # logistic regression vs. KNN baseline
+
+## Evaluation (numbers, tables and plots for the report)
+python3 evaluation.py                 # everything: detection, KNN, rewriting quality
+python3 evaluation.py --skip-knn      # faster, without the KNN comparison
+
+Outputs in results/: tables.md (all tables in Markdown), one .csv per table,
+time_vs_length.png, time_vs_dictionary.png, and config.json (seed, sample sizes, machine, git commit).
+Fixed setup: seed 42, the same 500 toxic comments from pairs_test (saved in results/sample_comments.csv).
+
+Optional:
+- pip install matplotlib             -> plots
+- pip install sentence-transformers  -> meaning preservation with embeddings (otherwise n-gram cosine)
+- LLM baseline: send results/sample_comments.csv to the LLM, save a CSV with columns toxic,rewrite and run
+  python3 evaluation.py --llm-csv data/llm_rewrites.csv
+  (or a local model: --llm-model google/flan-t5-base)
+- Independent toxicity scorer: --tox-model s-nlp/roberta_toxicity_classifier
