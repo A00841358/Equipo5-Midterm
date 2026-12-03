@@ -5,3 +5,4 @@ __pycache__/
 model.json
 data/train.csv
 data/test.csv
+docs
