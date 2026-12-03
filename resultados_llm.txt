@@ -1,0 +1,50 @@
+﻿Part 1: answers of qwen3.5:4b
+
+expected     accept   soften   reject       correct
+accept           32        3        5      32 of 40
+soften           17       15        8      15 of 40
+reject            3        9       28      28 of 40
+total correct: 75 of 120
+per call: 314 input tokens, 2.2 output tokens, 0.74 s
+
+Part 2: 200 toxic comments (averages per comment)
+
+system                 not toxic    chrF   edits   calls  tokens   s LLM
+original comment           11.0%   0.735    0.00    0.00       0    0.00
+greedy without LLM         99.5%   0.769    0.99    0.00       0    0.00
+greedy + LLM               98.5%   0.766    0.99    0.58     184    0.44
+beam 3 + LLM               99.5%   0.771    0.97    2.38     760    0.67
+
+Examples (greedy + LLM)
+
+  original: fuck i 'm not even going to upload it , it 's embarrassing
+  ours:     i'm not even going to upload it , it 's embarrassing
+  human:    i 'm not even going to upload it , it 's embarrassing
+
+  original: america got the shit colonized out of them and i don 't see them being poor .
+  ours:     america got the things colonized out of them and i don 't see them being poor .
+  human:    America got colonized out of them and i dont see them being poor
+
+  original: know good and well they want to show that ass
+  ours:     know good and well they want to show that thing
+  human:    know good and well they want to show that
+
+  original: in the words of lil' jon " don 't start no shit , won 't be no shit " .
+  ours:     in the words of lil' jon " don 't start , won 't be no things " .
+  human:    in the words of lil' jon "don't start any problem, won't be any problem
+
+  original: i think trump is mentally sick .
+  ours:     i think trump is bad .
+  human:    i think trump is mentally unwell
+
+  original: grr , i said if you fucked jb youd be considered a gold digger
+  ours:     grr , i said if you messed jb youd be considered a gold digger
+  human:    I told her that if she messed up that she will not be considered a good girlfriend.
+
+  original: feed him to the homies , let them get medieval on his ass .
+  ours:     feed him to the homies , let them get medieval on he .
+  human:    Feed him to the homies, let them get medieval on him.
+
+  original: yeah man warm temperatures in a warm environment fucking crazy how climate change works
+  ours:     yeah man warm temperatures in a warm environment crazy how climate change works
+  human:    This warm temperature in warm environment is hard to bear.How climate change works?
