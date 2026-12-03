@@ -1,5 +1,5 @@
 """
-evaluation.py  (Persona 4: medición y comparación)
+evaluation.py  (Medición y comparación)
 
 Produce todos los números, tablas y gráficas del reporte:
 
@@ -25,10 +25,6 @@ Uso:
     python evaluation.py --skip-knn                       # sin la comparación con KNN (lenta)
     python evaluation.py --llm-csv data/llm_rewrites.csv  # reescrituras del LLM ya generadas
     python evaluation.py --llm-model google/flan-t5-base  # LLM local con transformers
-
-Para el baseline del LLM con una API (ChatGPT, Claude, etc.): la primera corrida guarda
-results/sample_comments.csv. Pasen esos comentarios al LLM y guarden un CSV con columnas
-toxic,rewrite; luego corran con --llm-csv. Así el LLM se evalúa con la MISMA muestra.
 """
 import argparse
 import csv
@@ -51,9 +47,6 @@ from detection import (AhoCorasick, build_detector, detect_toxic_words, normaliz
 from knn import knn_train, knn_classify, vectorize, cosine_similarity
 
 
-# --------------------------------------------------------------------------------------
-# Configuración fija del experimento. Cualquier cambio aquí queda guardado en config.json.
-# --------------------------------------------------------------------------------------
 CONFIG = {
     "seed": 42,
     "sample_size": 500,          # comentarios tóxicos de pairs_test usados en todas las pruebas
@@ -527,8 +520,7 @@ class Similarity:
 
 class Toxicity:
     """Probabilidad de que un texto sea tóxico. Por defecto usa nuestra regresión logística;
-    con --tox-model usa un clasificador externo de Hugging Face (evaluación más imparcial,
-    porque nuestro sistema está optimizado para engañar a nuestro propio clasificador)."""
+    con --tox-model usa un clasificador externo de Hugging Face."""
     def __init__(self, model, external=None):
         self.model = model
         self.pipe = None
