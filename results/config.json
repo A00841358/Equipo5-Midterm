@@ -1,0 +1,54 @@
+{
+  "config": {
+    "seed": 42,
+    "sample_size": 500,
+    "classify_sample": 2000,
+    "validation_pairs": 1000,
+    "repeats": 5,
+    "lengths": [
+      50,
+      100,
+      200,
+      400,
+      800,
+      1600,
+      3200
+    ],
+    "texts_per_length": 5,
+    "dictionary_sizes": [
+      25,
+      50,
+      100,
+      200,
+      400,
+      800,
+      1600
+    ],
+    "dictionary_text_length": 800,
+    "knn_k": 5,
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2"
+  },
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+    "cpu_count": 12,
+    "python": "3.14.6",
+    "git_commit": "fe03340",
+    "date": "2026-12-03T10:18:05"
+  },
+  "min_weight": 0.5,
+  "dictionary_words": 1641,
+  "sample_comments": 500,
+  "data": {
+    "train": "data/train.csv",
+    "test": "data/test.csv",
+    "pairs_train": "data/pairs_train.csv",
+    "pairs_test": "data/pairs_test.csv",
+    "min_weight": null,
+    "skip_knn": false,
+    "llm_csv": null,
+    "llm_model": null,
+    "llm_prompt": "Rewrite this comment so it is polite and not toxic, keeping its meaning: ",
+    "tox_model": null
+  }
+}
