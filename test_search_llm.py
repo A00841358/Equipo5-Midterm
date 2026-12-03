@@ -20,7 +20,7 @@ DETECTOR = build_detector(MODEL, 1.0)
 # {palabra: {reemplazo: veces que lo usó la gente}}, como lo regresa detection.mine_lexicon
 LEXICON = prepare_lexicon({
     "idiot": {"person": 90}, "stupid": {"unwise": 90, "bad": 5}, "hate": {"dislike": 90},
-    "death": {"": 90}, "shit": {"": 5, "stuff": 4}, "piece of shit": {"bad person": 30, "typo": 1}})
+    "death": {"": 90}, "shit": {"": 4, "stuff": 4, "junk": 3, "thing": 3}, "piece of shit": {"bad person": 30, "typo": 1}})
 SYSTEM = (MODEL, DETECTOR, LEXICON)
 
 
@@ -125,16 +125,32 @@ class Validation(unittest.TestCase):
             search(self.COMMENT, *SYSTEM, ask=ask, l_max=10)
             self.assertEqual(len(ask.prompts), 1)
 
-    def test_insult_never_stays(self):
-        for search in (greedy_detox, beam_detox):
-            for answer in ("accept", "soften", "reject"):
-                result = search("look at this shit song", *SYSTEM, ask=answering(answer))
-                self.assertNotIn("shit", result["text"])
-
     def test_llm_is_not_called_for_clear_edits(self):
+        for search in (greedy_detox, beam_detox):
+            ask = answering("accept")
+            self.assertEqual(search("you idiot", *SYSTEM, ask=ask)["text"], "you person")
+            self.assertEqual(ask.prompts, [])
+
+    def test_doubtful_insult_goes_to_the_llm_but_never_stays(self):
+        expected = {"accept": "look at this song", "soften": "look at this stuff song", "reject": "look at this stuff song"}
+        for answer, text in expected.items():
+            for search in (greedy_detox, beam_detox):
+                ask = answering(answer)
+                result = search("look at this shit song", *SYSTEM, ask=ask)
+                self.assertEqual((result["text"], len(ask.prompts)), (text, 1))
+
+    def test_insult_changes_without_calls_left(self):
+        for search in (greedy_detox, beam_detox):
+            ask = answering("accept")
+            self.assertNotIn("shit", search("look at this shit song", *SYSTEM, ask=ask, l_max=0)["text"])
+            self.assertEqual(ask.prompts, [])
+
+    def test_only_sensitive_words_can_be_rejected(self):
         ask = answering("accept")
-        greedy_detox("you idiot", *SYSTEM, ask=ask)
-        self.assertEqual(ask.prompts, [])
+        llm_validate(self.COMMENT, self.EDIT, ask=ask)
+        llm_validate("you idiot", {"position": 1, "length": 1, "old": "idiot", "new": "person"}, ask=ask)
+        self.assertIn("reject", ask.prompts[0])
+        self.assertNotIn("reject", ask.prompts[1])
 
     def test_call_limit(self):
         for search in (greedy_detox, beam_detox):

@@ -7,6 +7,7 @@ Evaluates search_llm.py with ParaDetox test comments that were not used for trai
             accept  a person made exactly the proposed edit
             soften  the edit deletes a word that a person replaced with another one
             reject  the edit deletes a sensitive word that a person kept
+                    (the LLM only has this option for sensitive words)
   Part 2: complete system (greedy and beam) against the human rewrites.
 
 Before:  python hugging_face_download.py  and  python main.py --data data/train.csv --retrain
@@ -20,14 +21,14 @@ from difflib import SequenceMatcher
 
 from detection import load_pairs, words
 from search_llm import (LLM_MODEL, SEED, SENSITIVE_WORDS, ask_ollama, beam_detox, greedy_detox,
-                        llm_validate, load_system, new_usage, split_words)
+                        llm_validate, load_system, new_usage, softer_edit, split_words)
 
 ANSWERS = ("accept", "soften", "reject")
 
 
 def make_edit(comment, old, new):
     position = [word for _, _, word in split_words(comment)].index(old)
-    return {"position": position, "length": 1, "old": old, "new": new}
+    return {"position": position, "length": 1, "old": old, "new": new, "probability": 0.0}
 
 
 def build_cases(pairs, model, per_answer):
@@ -81,10 +82,11 @@ def accept_all(prompt):
     return "accept", 0, 0
 
 
-def evaluate_answers(cases):
+def evaluate_answers(cases, lexicon):
     usage, table = new_usage(), Counter()
     for expected, comment, old, new in cases:
-        table[expected, llm_validate(comment, make_edit(comment, old, new), usage=usage)] += 1
+        edit = make_edit(comment, old, new)
+        table[expected, llm_validate(comment, edit, softer_edit(edit, lexicon), usage=usage)] += 1
     print(f"{'expected':10}" + "".join(f"{answer:>9}" for answer in ANSWERS) + f"{'correct':>14}")
     for expected in ANSWERS:
         row = [table[expected, answer] for answer in ANSWERS]
@@ -116,7 +118,7 @@ if __name__ == "__main__":
     ask_ollama("hi")  # carga el modelo antes de medir tiempos
 
     print(f"Part 1: answers of {LLM_MODEL}\n")
-    evaluate_answers(build_cases(pairs, system[0], args.per_answer))
+    evaluate_answers(build_cases(pairs, system[0], args.per_answer), system[2])
 
     references = defaultdict(list)
     for toxic, neutral in pairs:

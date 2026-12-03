@@ -1,19 +1,19 @@
-﻿Part 1: answers of qwen3.5:4b
+Part 1: answers of qwen3.5:4b
 
 expected     accept   soften   reject       correct
-accept           32        3        5      32 of 40
-soften           17       15        8      15 of 40
-reject            3        9       28      28 of 40
-total correct: 75 of 120
-per call: 314 input tokens, 2.2 output tokens, 0.74 s
+accept           31        9        0      31 of 40
+soften           15       25        0      25 of 40
+reject           16        0       24      24 of 40
+total correct: 80 of 120
+per call: 86 input tokens, 2.3 output tokens, 0.19 s
 
 Part 2: 200 toxic comments (averages per comment)
 
 system                 not toxic    chrF   edits   calls  tokens   s LLM
 original comment           11.0%   0.735    0.00    0.00       0    0.00
 greedy without LLM         99.5%   0.769    0.99    0.00       0    0.00
-greedy + LLM               98.5%   0.766    0.99    0.58     184    0.44
-beam 3 + LLM               99.5%   0.771    0.97    2.38     760    0.67
+greedy + LLM               99.0%   0.767    0.99    0.21      19    0.27
+beam 3 + LLM               99.0%   0.769    0.97    0.28      25    0.16
 
 Examples (greedy + LLM)
 
@@ -22,11 +22,11 @@ Examples (greedy + LLM)
   human:    i 'm not even going to upload it , it 's embarrassing
 
   original: america got the shit colonized out of them and i don 't see them being poor .
-  ours:     america got the things colonized out of them and i don 't see them being poor .
+  ours:     america got the colonized out of them and i don 't see them being poor .
   human:    America got colonized out of them and i dont see them being poor
 
   original: know good and well they want to show that ass
-  ours:     know good and well they want to show that thing
+  ours:     know good and well they want to show
   human:    know good and well they want to show that
 
   original: in the words of lil' jon " don 't start no shit , won 't be no shit " .
@@ -42,7 +42,7 @@ Examples (greedy + LLM)
   human:    I told her that if she messed up that she will not be considered a good girlfriend.
 
   original: feed him to the homies , let them get medieval on his ass .
-  ours:     feed him to the homies , let them get medieval on he .
+  ours:     feed him to the homies , let them get medieval on him .
   human:    Feed him to the homies, let them get medieval on him.
 
   original: yeah man warm temperatures in a warm environment fucking crazy how climate change works

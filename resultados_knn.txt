@@ -1,0 +1,18 @@
+Training data: 24512 comments | test data: 6139 comments | KNN k = 5
+Both algorithms use the same n-gram preprocessing.
+
+Classifying with KNN
+
+Classification time per comment as the training data grows
+training comments | logistic regression |        KNN
+-------------------------------------------------------
+             1000 |               11 us |    2841 us
+             2000 |               13 us |    5943 us
+             4000 |               15 us |   12502 us
+             8000 |               15 us |   26594 us
+            24512 |               17 us |   80548 us
+
+Quality on the test data (ParaDetox)
+model                 accuracy  precision  recall     F1  train s  classify us/comment  train MB
+logistic regression      0.962      0.976   0.925  0.950     4.93                    9      12.5
+KNN                      0.797      0.869   0.556  0.678     0.25                81216      36.6

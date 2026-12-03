@@ -38,7 +38,7 @@ SEED = 42
 
 MIN_WEIGHT = 1.0         # peso mínimo para que el detector marque una palabra
 MEANING_WEIGHT = 2.0     # cuánto importa que la gente sí use ese reemplazo, además de bajar el score
-CLEAR_PROBABILITY = 0.6  # si menos del 60% de la gente haría ese cambio, la edición es ambigua
+CLEAR_PROBABILITY = 0.4  # si menos del 40% de la gente haría ese cambio, la edición es ambigua
 BACKOFF = 5              # qué tanto se usan los reemplazos generales cuando hay pocos ejemplos
 MAX_PHRASE = 3           # frases como "piece of shit" se cambian completas
 
@@ -214,63 +214,53 @@ def is_sensitive(edit):
 
 
 def is_ambiguous(edit):
+    """The LLM is only asked about sensitive words and about changes that few people would make."""
     return is_sensitive(edit) or edit["probability"] < CLEAR_PROBABILITY
+
+
+def softer_edit(edit, lexicon):
+    """The same edit with a milder word instead of the proposed change, or None if there is none."""
+    if is_sensitive(edit):
+        return {**edit, "new": SOFTER_WORDS[edit["old"]]} if edit["old"] in SOFTER_WORDS else None
+    for new, probability in candidates_for(edit["old"], lexicon, 5):
+        if new and new != edit["new"]:
+            return {**edit, "new": new, "probability": probability}
+    return None
 
 
 # ---------------------------------------------------------------- LLM
 
-# Los ejemplos del prompt son inventados, no vienen de los datos de prueba.
-PROMPT = """You check one edit that makes a rude comment less toxic. Look at the comment after the edit.
-
-accept = the edited comment is a complete sentence and still says the same thing
-soften = the edit removed an idea the sentence needs; a milder word should be used instead of deleting it
-reject = the original word is not an insult, it is a fact or topic and must stay
-
-Original: this is a fucking good song
-After deleting "fucking": this is a good song
-Answer: accept
-
-Original: your cooking is garbage
-After deleting "garbage": your cooking is
-Answer: soften
-
-Original: he is an idiot and a liar
-After replacing "idiot" with "unwise person": he is an unwise person and a liar
-Answer: accept
-
-Original: people died in that damn fire
-After deleting "died": people in that damn fire
-Answer: reject
-
-Original: what the hell is wrong with you
-After deleting "the hell": what is wrong with you
-Answer: accept
-
-Original: i don't give a crap about it
-After deleting "crap": i don't give a about it
-Answer: soften
-
-Original: the gay community deserves better
-After deleting "gay": the community deserves better
-Answer: reject
-
-{context}Original: {comment}
-After {change}: {after}
-Answer:"""
+def build_prompt(comment, edit, softer, context=""):
+    """
+    The LLM sees the finished versions and chooses one, so the prompt is short (about 90 tokens).
+    Only a sensitive word can be rejected: an insult always has to change.
+    """
+    options = []
+    if is_sensitive(edit):
+        options.append(("reject", f'keep "{edit["old"]}", it is a fact or topic and not an insult'))
+    if softer:
+        options.append(("soften", apply_edits(comment, to_changes([softer]))))
+    options.append(("accept", apply_edits(comment, to_changes([edit]))))
+    return "\n".join(
+        ["Which version keeps the meaning of the original and is a complete sentence?"]
+        + ([f"Context: {context}"] if context else [])
+        + [f"Original: {comment}"]
+        + [f"{name}: {text}" for name, text in options]
+        + [f"Answer with one word: {', '.join(name for name, _ in options)}."])
 
 
 def new_usage():
     return {"calls": 0, "cache_hits": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0.0}
 
 
-def ask_ollama(prompt):
+def ask_ollama(prompt, max_tokens=8):
     """Returns (answer, input tokens, output tokens)."""
     body = {
         "model": LLM_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "think": False,  # sin esto el modelo gasta cientos de tokens "pensando"
-        "options": {"temperature": 0, "seed": SEED, "num_predict": 8, "num_ctx": 2048},
+        "options": {"temperature": 0, "seed": SEED, "num_predict": max_tokens, "num_ctx": 2048},
     }
     request = urllib.request.Request(
         OLLAMA_URL, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
@@ -295,12 +285,10 @@ def parse_answer(answer):
     return words[0] if words and words[0] in ("accept", "soften", "reject") else "reject"
 
 
-def llm_validate(comment, edit, context="", usage=None, cache=None, ask=ask_ollama):
+def llm_validate(comment, edit, softer=None, context="", usage=None, cache=None, ask=ask_ollama):
     """Returns accept, soften or reject. cache: a dict, or None to always call the LLM."""
     usage = new_usage() if usage is None else usage
-    change = f'replacing "{edit["old"]}" with "{edit["new"]}"' if edit["new"] else f'deleting "{edit["old"]}"'
-    prompt = PROMPT.format(context=f"Context: {context}\n" if context else "", comment=comment, change=change,
-                           after=apply_edits(comment, to_changes([edit])))
+    prompt = build_prompt(comment, edit, softer, context)
     key = f"{ask.__name__}|{LLM_MODEL}|{prompt}"
     if cache is not None and key in cache:
         usage["cache_hits"] += 1
@@ -331,40 +319,50 @@ def save_cache(cache, path):
         json.dump(cache, cache_file, indent=1)
 
 
-def make_reviewer(comment, context, edits, l_max, usage, cache, ask):
-    """
-    Returns review(edit) -> the edit to apply, or None if it must not be applied.
-    Each decision is remembered, so beam search never asks twice about the same edit.
-    """
-    decisions = {}
-    rejected = []
+class Reviewer:
+    """Decides which edits can be applied. Each decision is remembered, so nothing is asked twice."""
 
-    def softer(edit):
-        if edit["old"] in SOFTER_WORDS:
-            return {**edit, "new": SOFTER_WORDS[edit["old"]]}
-        same_place = [e for e in edits if (e["position"], e["length"]) == (edit["position"], edit["length"])]
-        return next((e for e in same_place if e["new"] and e["new"] != edit["new"]), None)
+    def __init__(self, comment, lexicon, context, l_max, usage, cache, ask):
+        self.comment, self.lexicon, self.context = comment, lexicon, context
+        self.l_max, self.usage, self.cache, self.ask = l_max, usage, cache, ask
+        self.decisions = {}
+        self.rejected = []
 
-    def review(edit):
-        if any(overlap(edit, other) for other in rejected):
+    @staticmethod
+    def key(edit):
+        return edit["position"], edit["length"], edit["new"]
+
+    def is_pending(self, edit):
+        return is_ambiguous(edit) and self.key(edit) not in self.decisions
+
+    def known(self, edit):
+        """The edit to apply with what is known so far (None = do not apply). Never calls the LLM."""
+        if any(overlap(edit, other) for other in self.rejected):
             return None
-        if not is_ambiguous(edit):
-            return edit
-        key = (edit["position"], edit["length"], edit["new"])
-        if key not in decisions:
-            if usage["calls"] >= l_max:
-                # sin llamadas disponibles: una palabra delicada no se toca, un insulto sí
-                return None if is_sensitive(edit) else edit
-            decision = llm_validate(comment, edit, context, usage, cache, ask)
-            if decision == "reject" and is_sensitive(edit):
-                decisions[key] = None
-                rejected.append(edit)
-            else:
-                # un insulto nunca se queda: si el LLM no acepta este cambio, se usa otro reemplazo
-                decisions[key] = edit if decision == "accept" else softer(edit)
-        return decisions[key]
+        return self.decisions.get(self.key(edit), edit)
 
-    return review
+    def review(self, edit):
+        """Same as known, but asks the LLM if the edit is ambiguous and there are calls left."""
+        if self.known(edit) is None or not self.is_pending(edit):
+            return self.known(edit)
+        softer = softer_edit(edit, self.lexicon)
+        if self.usage["calls"] >= self.l_max:
+            # sin llamadas disponibles: una palabra delicada no se toca, un insulto sí se cambia
+            decision = "reject" if is_sensitive(edit) else "accept"
+        elif softer is None and not is_sensitive(edit):
+            decision = "accept"  # solo hay una opción, no hay nada que preguntar
+        else:
+            decision = llm_validate(self.comment, edit, softer, self.context, self.usage, self.cache, self.ask)
+            if decision == "reject" and not is_sensitive(edit):
+                decision = "soften"  # un insulto nunca se queda
+        if decision == "accept":
+            self.decisions[self.key(edit)] = edit
+        elif decision == "soften" and softer:
+            self.decisions[self.key(edit)] = self.decisions[self.key(softer)] = softer
+        else:
+            self.decisions[self.key(edit)] = None
+            self.rejected.append(edit)
+        return self.decisions[self.key(edit)]
 
 
 # ---------------------------------------------------------------- búsqueda
@@ -396,11 +394,11 @@ def greedy_detox(comment, model, detector, lexicon, context="", threshold=0.5, l
     applied = []
     if score >= threshold:
         candidates = generate_edits(comment, model, detector, lexicon)
-        review = make_reviewer(comment, context, candidates, l_max, usage, cache, ask)
+        reviewer = Reviewer(comment, lexicon, context, l_max, usage, cache, ask)
         for candidate in candidates:
             if any(overlap(candidate, other) for other in applied):
                 continue
-            edit = review(candidate)
+            edit = reviewer.review(candidate)
             if edit is None:
                 continue
             # la ganancia es una estimación por palabra; el score real también incluye los bigramas
@@ -420,52 +418,54 @@ def beam_value(score, edits):
     return -math.log(score / (1 - score)) + MEANING_WEIGHT * sum(math.log(e["probability"]) for e in edits)
 
 
-def beam_detox(comment, model, detector, lexicon, context="", threshold=0.5, l_max=3,
-               cache=None, ask=ask_ollama, beam_width=3):
+def beam_search(comment, model, candidates, reviewer, score_before, threshold, beam_width):
     """
+    Returns (score, edits) of the best solution, without calling the LLM.
     Level d of the search holds solutions with d edits, so the first level that goes below the
     threshold has the fewest edits among the solutions that the beam kept.
     Candidates are ranked by their real score: about B * n * k scorings per level.
     """
+    best = (score_before, [])
+    beam = [best]
+    while beam and best[0] >= threshold:
+        options, seen = [], set()
+        for score, applied in beam:
+            for candidate in candidates:
+                edit = reviewer.known(candidate)
+                if edit is None or any(overlap(edit, other) for other in applied):
+                    continue
+                edits = applied + [edit]
+                key = frozenset((e["position"], e["length"], e["new"]) for e in edits)
+                new_score = None if key in seen else score_with(comment, edits, model)
+                if new_score is not None and new_score < score:
+                    seen.add(key)
+                    options.append((new_score, edits))
+        # primero las que ya están bajo el umbral, y entre ellas la de mayor valor
+        options.sort(key=lambda o: (-beam_value(*o), [(e["position"], e["new"]) for e in o[1]]))
+        beam = sorted(options[:beam_width], key=lambda o: (o[0] >= threshold, -beam_value(*o)))
+        if beam and beam[0][0] < best[0]:
+            best = beam[0]
+    return best
+
+
+def beam_detox(comment, model, detector, lexicon, context="", threshold=0.5, l_max=3,
+               cache=None, ask=ask_ollama, beam_width=3):
+    """
+    The LLM only reviews the winning solution. If it changes or rejects one of its edits, the search
+    runs again with that decision, until every edit of the winning solution is approved.
+    """
     usage = new_usage()
-    score_before = predict(comment, model)
-    best = beam = [(score_before, [])]
+    score_before = score = predict(comment, model)
+    applied = []
     if score_before >= threshold:
         candidates = generate_edits(comment, model, detector, lexicon)
-        review = make_reviewer(comment, context, candidates, l_max, usage, cache, ask)
-        while beam and best[0][0] >= threshold:
-            options = []
-            for score, applied in beam:
-                for candidate in candidates:
-                    if any(overlap(candidate, other) for other in applied):
-                        continue
-                    new_score = score_with(comment, applied + [candidate], model)
-                    if new_score is not None and new_score < score:
-                        options.append((new_score, score, applied, candidate))
-            options.sort(key=lambda o: (-beam_value(o[0], o[2] + [o[3]]), o[3]["position"], o[3]["new"]))
-
-            # el LLM solo revisa las opciones que sí entrarían al beam
-            beam, seen = [], set()
-            for new_score, score, applied, candidate in options:
-                if len(beam) == beam_width:
-                    break
-                edit = review(candidate)
-                if edit is None:
-                    continue
-                if edit is not candidate:  # se suavizó, así que cambia el score
-                    new_score = score_with(comment, applied + [edit], model)
-                    if new_score >= score:
-                        continue
-                edits = applied + [edit]
-                key = frozenset((e["position"], e["new"]) for e in edits)
-                if key not in seen:
-                    seen.add(key)
-                    beam.append((new_score, edits))
-            # primero las que ya están bajo el umbral, y entre ellas la de mayor valor
-            beam.sort(key=lambda state: (state[0] >= threshold, -beam_value(*state)))
-            if beam and beam[0][0] < best[0][0]:
-                best = beam
-    score, applied = best[0]
+        reviewer = Reviewer(comment, lexicon, context, l_max, usage, cache, ask)
+        while True:
+            score, applied = beam_search(comment, model, candidates, reviewer, score_before, threshold, beam_width)
+            pending = next((e for e in applied if reviewer.is_pending(e)), None)
+            if pending is None:
+                break
+            reviewer.review(pending)
     return make_result(comment, applied, score_before, score, threshold, usage)
 
 
@@ -497,6 +497,8 @@ if __name__ == "__main__":
         ("You are an idiot", ""),
         ("This is a fucking stupid idea, I hate it", ""),
         ("Your videos are trash and so are you", "A comment on a video."),
+        ("This is the dumbest thing I have read", ""),
+        ("What a pathetic excuse", ""),
         ("His death was a stupid waste", "People are discussing the death of a politician."),
         ("Thanks for sharing, beautiful video", ""),
     ]
