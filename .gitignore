@@ -5,4 +5,6 @@ __pycache__/
 model.json
 data/train.csv
 data/test.csv
+data/pairs_train.csv
+data/pairs_test.csv
 docs
