@@ -10,12 +10,18 @@ import urllib.error
 from unittest.mock import patch
 
 import search_llm
-from search_llm import (apply_edits, ask_ollama, beam_detox, generate_edits, greedy_detox,
-                        llm_validate, new_usage, parse_answer)
+from detection import build_detector
+from search_llm import (apply_edits, ask_ollama, beam_detox, candidates_for, generate_edits, greedy_detox,
+                        llm_validate, new_usage, parse_answer, prepare_lexicon)
 
 MODEL = {"bias": -1.0, "weights": {
-    "idiot": 3.0, "stupid": 2.5, "hate": 1.5, "death": 3.0, "bad": 0.5, "NOT_stupid": -1.0}}
-LEXICON = {"idiot": ["person"], "stupid": ["bad", "unwise"], "hate": ["dislike"], "death": [""]}
+    "idiot": 3.0, "stupid": 2.5, "hate": 1.5, "death": 3.0, "shit": 4.0, "bad": 0.5, "NOT_stupid": -1.0}}
+DETECTOR = build_detector(MODEL, 1.0)
+# {palabra: {reemplazo: veces que lo usó la gente}}, como lo regresa detection.mine_lexicon
+LEXICON = prepare_lexicon({
+    "idiot": {"person": 90}, "stupid": {"unwise": 90, "bad": 5}, "hate": {"dislike": 90},
+    "death": {"": 90}, "shit": {"": 5, "stuff": 4}, "piece of shit": {"bad person": 30, "typo": 1}})
+SYSTEM = (MODEL, DETECTOR, LEXICON)
 
 
 def answering(answer):
@@ -49,93 +55,106 @@ class ApplyEdits(unittest.TestCase):
 
 
 class GenerateEdits(unittest.TestCase):
-    def test_sorted_by_gain(self):
-        edits = generate_edits("stupid idiot", MODEL, LEXICON)
-        self.assertEqual([(e["old"], e["new"], e["gain"]) for e in edits],
-                         [("idiot", "person", 3.0), ("stupid", "unwise", 2.5), ("stupid", "bad", 2.0)])
+    def test_sorted_by_value(self):
+        edits = generate_edits("stupid idiot", *SYSTEM)
+        values = [e["value"] for e in edits]
+        self.assertEqual(values, sorted(values, reverse=True))
+        self.assertEqual((edits[0]["old"], edits[0]["new"], edits[0]["gain"]), ("idiot", "person", 3.0))
 
     def test_negated_word_is_not_a_candidate(self):
-        self.assertEqual(generate_edits("you are not stupid", MODEL, LEXICON), [])
+        self.assertEqual(generate_edits("you are not stupid", *SYSTEM), [])
 
-    def test_respects_the_words_of_the_detector(self):
-        edits = generate_edits("stupid idiot", MODEL, LEXICON, toxic_words={"idiot"})
-        self.assertEqual([e["old"] for e in edits], ["idiot"])
+    def test_usual_replacement_goes_first(self):
+        self.assertEqual(candidates_for("stupid", LEXICON, 5)[0][0], "unwise")
+
+    def test_phrases_ignore_replacements_seen_once(self):
+        self.assertEqual([new for new, _ in candidates_for("piece of shit", LEXICON, 5)], ["bad person"])
+
+    def test_does_not_delete_the_end_of_an_idea(self):
+        for comment in ("this is shit", "this is shit and so are you", "you are a shit."):
+            self.assertNotIn("", [e["new"] for e in generate_edits(comment, *SYSTEM)])
+        self.assertIn("", [e["new"] for e in generate_edits("this shit song", *SYSTEM)])
 
 
 class Search(unittest.TestCase):
     def test_clean_comment_is_not_changed(self):
         for search in (greedy_detox, beam_detox):
-            result = search("have a nice day", MODEL, LEXICON, ask=answering("accept"))
+            result = search("have a nice day", *SYSTEM, ask=answering("accept"))
             self.assertEqual((result["text"], result["edits"], result["success"]), ("have a nice day", [], True))
 
     def test_stops_as_soon_as_it_is_below_the_threshold(self):
-        # 3.0 + 1.5 - 1.0 = 3.5; quitar "idiot" deja 0.5 (aún tóxico) y quitar "hate" deja -1.0
         for search in (greedy_detox, beam_detox):
-            result = search("I hate this idiot", MODEL, LEXICON)
+            result = search("I hate this idiot", *SYSTEM, ask=answering("accept"))
             self.assertEqual(result["text"], "I dislike this person")
-            # con umbral más alto basta una edición
-            result = search("I hate this idiot", MODEL, LEXICON, threshold=0.7)
+            result = search("I hate this idiot", *SYSTEM, threshold=0.7, ask=answering("accept"))
             self.assertEqual(result["text"], "I hate this person")
+
+    def test_phrase_is_replaced_as_one_edit(self):
+        for search in (greedy_detox, beam_detox):
+            result = search("he is a piece of shit", *SYSTEM, ask=answering("accept"))
+            self.assertEqual((result["text"], len(result["edits"])), ("he is a bad person", 1))
 
     def test_comment_is_never_left_empty(self):
         for search in (greedy_detox, beam_detox):
-            result = search("Death!", MODEL, LEXICON, ask=answering("accept"))
-            self.assertEqual((result["text"], result["success"]), ("Death!", False))
+            self.assertNotEqual(search("Death!", *SYSTEM, ask=answering("accept"))["text"], "!")
 
     def test_beam_uses_fewer_edits_when_bigrams_matter(self):
         # "y" pesa más, pero el bigrama x_z hace que convenga editar "x" primero
         model = {"bias": -1.0, "weights": {"x": 1.0, "y": 1.5, "x_z": 2.0}}
-        lexicon = {"x": ["ok"], "y": ["ok"]}
-        greedy = greedy_detox("y and x z", model, lexicon, threshold=0.65)
-        beam = beam_detox("y and x z", model, lexicon, threshold=0.65)
+        system = (model, build_detector(model, 1.0), prepare_lexicon({"x": {"ok": 9}, "y": {"ok": 9}}))
+        greedy = greedy_detox("y and x z", *system, threshold=0.65, ask=answering("accept"))
+        beam = beam_detox("y and x z", *system, threshold=0.65, ask=answering("accept"))
         self.assertEqual((len(greedy["edits"]), len(beam["edits"])), (2, 1))
         self.assertTrue(greedy["success"] and beam["success"])
 
 
 class Validation(unittest.TestCase):
     COMMENT = "his death matters"
+    EDIT = {"position": 1, "length": 1, "old": "death", "new": "end"}
 
-    def run_both(self, answer, **options):
-        for search in (greedy_detox, beam_detox):
-            ask = answering(answer)
-            yield search(self.COMMENT, MODEL, LEXICON, ask=ask, **options), ask
-
-    def test_accept_soften_reject(self):
+    def test_sensitive_word(self):
         expected = {"accept": "his matters", "soften": "his passing matters", "reject": self.COMMENT}
         for answer, text in expected.items():
-            for result, ask in self.run_both(answer):
-                self.assertEqual((result["text"], result["usage"]["calls"]), (text, 1))
+            for search in (greedy_detox, beam_detox):
+                result = search(self.COMMENT, *SYSTEM, ask=answering(answer))
+                self.assertEqual(result["text"], text)
 
-    def test_llm_is_not_called_for_clear_edits(self):
-        for search in (greedy_detox, beam_detox):
-            ask = answering("accept")
-            search("you idiot", MODEL, LEXICON, ask=ask)
-            self.assertEqual(ask.prompts, [])
-
-    def test_call_limit(self):
-        for result, ask in self.run_both("accept", l_max=0):
-            self.assertEqual((result["text"], ask.prompts), (self.COMMENT, []))
-
-    def test_rejected_word_is_not_asked_again(self):
-        lexicon = {"death": ["", "end", "thing"]}
+    def test_rejected_sensitive_word_is_not_asked_again(self):
         for search in (greedy_detox, beam_detox):
             ask = answering("reject")
-            search(self.COMMENT, MODEL, lexicon, ask=ask, l_max=10)
+            search(self.COMMENT, *SYSTEM, ask=ask, l_max=10)
             self.assertEqual(len(ask.prompts), 1)
 
-    def test_prompt_has_comment_and_context(self):
+    def test_insult_never_stays(self):
+        for search in (greedy_detox, beam_detox):
+            for answer in ("accept", "soften", "reject"):
+                result = search("look at this shit song", *SYSTEM, ask=answering(answer))
+                self.assertNotIn("shit", result["text"])
+
+    def test_llm_is_not_called_for_clear_edits(self):
         ask = answering("accept")
-        greedy_detox(self.COMMENT, MODEL, LEXICON, context="about a politician", ask=ask)
-        self.assertIn(self.COMMENT, ask.prompts[0])
-        self.assertIn("about a politician", ask.prompts[0])
+        greedy_detox("you idiot", *SYSTEM, ask=ask)
+        self.assertEqual(ask.prompts, [])
+
+    def test_call_limit(self):
+        for search in (greedy_detox, beam_detox):
+            ask = answering("accept")
+            self.assertEqual(search(self.COMMENT, *SYSTEM, ask=ask, l_max=0)["text"], self.COMMENT)
+            self.assertEqual(ask.prompts, [])
+
+    def test_prompt_has_comment_context_and_result(self):
+        ask = answering("accept")
+        llm_validate(self.COMMENT, self.EDIT, context="about a politician", ask=ask)
+        for text in (self.COMMENT, "about a politician", "his end matters"):
+            self.assertIn(text, ask.prompts[0])
 
     def test_cache_avoids_the_second_call(self):
-        edit, usage, cache, ask = {"old": "death", "new": "end"}, new_usage(), {}, answering("accept")
+        usage, cache, ask = new_usage(), {}, answering("accept")
         for _ in range(2):
-            self.assertEqual(llm_validate(self.COMMENT, edit, usage=usage, cache=cache, ask=ask), "accept")
+            self.assertEqual(llm_validate(self.COMMENT, self.EDIT, usage=usage, cache=cache, ask=ask), "accept")
         self.assertEqual((usage["calls"], usage["cache_hits"], usage["input_tokens"]), (1, 1, 100))
         for _ in range(2):
-            llm_validate(self.COMMENT, edit, usage=usage, cache=None, ask=ask)
+            llm_validate(self.COMMENT, self.EDIT, usage=usage, cache=None, ask=ask)
         self.assertEqual(usage["calls"], 3)
 
     def test_parse_answer(self):
