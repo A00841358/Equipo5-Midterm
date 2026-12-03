@@ -4,6 +4,7 @@
 # Login using e.g. `huggingface-cli login` to access this dataset
 #ds = load_dataset("textdetox/multilingual_paradetox")
 
+import csv
 from collections import deque, Counter, defaultdict
 from difflib import SequenceMatcher
 from classify import tokenize, mark_negation, TOKEN_PATTERN, PUNCTUATION
@@ -111,6 +112,12 @@ def detect_toxic_words(comment, model, detector):
         results.append({"segment": comment[start:end], "start": start,
                         "end": end, "pattern": pattern, "weight": weight})
     return results
+
+# Se leen los pares (comentario toxico, version neutral) que genera hugging_face_download.py
+def load_pairs(path):
+    """CSV with columns: toxic,neutral"""
+    with open(path, encoding="utf-8", newline="") as csv_file:
+        return [(row["toxic"], row["neutral"]) for row in csv.DictReader(csv_file)]
 
 # Se divide el texto en palabras utilizando la misma expresión regular que se utiliza en el clasificador, y se eliminan las palabras que son puntuación. Se devuelve una lista de palabras.
 def words(text):
