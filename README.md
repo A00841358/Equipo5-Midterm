@@ -282,16 +282,12 @@ Planned in the Midterm 1 report but not yet in this repository:
 - Judge the outputs with an external toxicity classifier.
 - Measure meaning preservation of the final system with embedding similarity, not only chrF.
 - Measure completeness of the final system (fraction of detected toxic segments that are resolved).
-- Measure peak memory and cost per comment of the final system.
-- Run the full system on workloads of increasing size and on long comments.
 - Define quality thresholds for the rewriting (not only for the classifier) before the next benchmark.
 
 Also next:
 
 - Correctness tests for Aho-Corasick and the classifier, and a test that the same comment always
   gets the same edits.
-- Save the fixed evaluation set in the repository and record the Ollama version.
-- Connect the rewriting table of `evaluation.py` to `search_llm.py`.
 - Test comments that come with their conversation, and other languages.
 
 ## References
