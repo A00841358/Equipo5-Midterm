@@ -1,4 +1,144 @@
-# Equipo6-Midterm
+# Reducing comment toxicity with the fewest possible edits
+
+Team 6 · Analysis and Design of Advanced Algorithms (TC2038) · Tecnológico de Monterrey · Aug–Dec 2026
+Sophia Alexandra Ramos García, Marian Guadalupe Willis Lozano, Regina Elizabeth Flores Sosa, Isabella Salas Corpus
+
+## Problem and motivation
+
+Toxic comments are common on social media: in a 2023 survey by the Anti-Defamation League, 52% of
+U.S. adults said they had experienced hate or harassment online. A large language model (LLM) can
+rewrite a toxic comment, but that costs one call per comment and the model may change what the
+author meant.
+
+Often only one or two words make a comment toxic. In "This damn law caused his death", deleting
+"damn" is enough; the fact that someone died must stay. Our system makes that kind of minimal edit
+and only asks an LLM when an edit is ambiguous.
+
+## Research question
+
+> Can a search over small word edits make a comment non-toxic with fewer LLM calls than a full
+> rewrite, and stay close to a human rewrite?
+
+Formally, for a comment x = (s₁, …, sₙ):
+
+```
+minimize |E|   subject to   P(toxic | x′) < τ,   τ = 0.5
+```
+
+- **Input:** a toxic comment, split into words, and optionally its conversation context.
+- **Output:** the edited comment x′ and the list of edits E that produced it.
+- **Constraints:** the score must fall below τ; the meaning must be kept; sensitive words (death,
+  kill, …) may not be removed without review; at most L_max = 3 LLM calls per comment.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Comment + context] --> B[Logistic regression<br/>P toxic]
+    B -- below 0.5 --> Z[Returned unchanged]
+    B -- 0.5 or more --> C[Aho-Corasick<br/>toxic words and phrases]
+    C --> D[Replacement counts<br/>up to k = 5 candidates]
+    D --> E[Greedy or beam search<br/>best edits first]
+    E <-- only ambiguous edits --> F[Local LLM<br/>accept / soften / reject]
+    E --> G[Edited comment + list of edits]
+```
+
+| Step | File | Algorithm and data structure | Cost |
+|---|---|---|---|
+| 1. Classify | `classify.py` | Logistic regression over words and word pairs; negated words get their own weight (`NOT_`, VADER negators). Hash map of weights | O(n) per comment |
+| 2. Detect | `detection.py` | Aho-Corasick: trie with failure links over the 248 patterns with weight ≥ 1 | O(n + matches) |
+| 3. Propose | `detection.py`, `search_llm.py` | Hash map of how people replaced 9,167 words and phrases in ParaDetox | up to k = 5 per segment |
+| 4. Search | `search_llm.py` | Edits sorted by value = drop in toxic weight + 2 ln p (p = how often people make that edit). Greedy stops below τ; beam keeps the 3 best partial solutions | O(nk log nk) to rank |
+| 5. Validate | `search_llm.py` | Local LLM (qwen3.5:4b via Ollama), asked only if the word is sensitive or p < 0.4. Answers one word | ≤ 3 calls per comment |
+
+Baselines: `knn.py` (k-nearest neighbors classifier), the naive detector in `evaluation.py`
+(rereads the comment once per pattern), and "the LLM rewrites the whole comment" in `eval_baseline.py`.
+
+## Algorithmic justification
+
+- **Logistic regression.** The search needs both a score and the weight of each word. Because the
+  score is a sum of weights, the system can estimate how much each edit lowers toxicity before
+  applying it. Classifying only adds stored weights and never goes back to the training data.
+- **Not KNN.** KNN must keep the whole training set and compare every comment against all of it:
+  80.5 ms per comment against 0.017 ms, and lower accuracy (79.7% against 96.2%). It also does not
+  say which word is toxic.
+- **Aho-Corasick.** Finds every pattern in one pass; adding patterns does not add passes. A naive
+  scan rereads the comment once per pattern, O(n · m).
+- **Greedy search.** Trying every combination of edits is exponential, O((k + 1)ⁿ). Greedy only
+  sorts the edits, O(nk log nk). It is exact only if features are additive and every edit costs
+  the same; with word pairs and edit frequencies it is a heuristic.
+- **Beam search.** Greedy never undoes a choice; beam keeps B = 3 partial solutions to find shorter
+  ones, at about B times the cost.
+- **LLM only as a reviewer.** It answers one word for ambiguous edits (at most 8 output tokens), so
+  tokens per comment are bounded by L_max · (|prompt| + 8) and are zero for most comments.
+- **Determinism.** Classifier, detector and search use fixed data and seeds and break ties by
+  position, so their decisions do not depend on the run. The LLM uses temperature 0 and seed 42.
+
+Course topics integrated: string matching (trie + Aho-Corasick), combinatorial optimization and
+resource allocation (greedy and beam search under an LLM call budget), and nearest-neighbor search
+(KNN, as the classical baseline).
+
+## From M1–M2 to M3–M4
+
+| Milestone | Planned in the Midterm 1 report | Implemented in this repository |
+|---|---|---|
+| M1 | Logistic regression vs. KNN (about 2,000× faster with 11,916 training comments) | With 24,512 training comments: about 4,700× faster (17 µs vs. 80,548 µs), F1 0.950 vs. 0.678 (`resultados_knn.txt`) |
+| M1 | Aho-Corasick vs. naive scan | 36 µs vs. 3,087 µs per comment with 1,641 patterns; the three methods find the same matches (`results/tables.md`) |
+| M2 | Fixed queries with verifiable references | 200 toxic test comments chosen with seed 42, each with its human rewrite from ParaDetox |
+| M2 | Compare against an unoptimized baseline | The same LLM rewriting the whole comment |
+| M2 | Controlled model and sampling | qwen3.5:4b, temperature 0, seed 42, no answer cache, same prompt |
+| M2 | Repeated runs; separate algorithm from LLM variability | 5 runs of each system with and without LLM; outputs hashed; classifier trained 5 times and weights hashed |
+| M2 | Beam search (planned) | Implemented: `beam_detox`, width 3 |
+| M3 | Use the LLM only for ambiguous edits, with a call limit | Sensitive words or p < 0.4, at most L_max = 3 calls (`Reviewer` in `search_llm.py`) |
+| M3 | Classifier F1 ≥ 0.75 | 0.950: **met** |
+| M3 | Same outputs for the same inputs | 200 of 200 identical outputs in 5 runs: **met** |
+| M4 | Final pipeline and benchmark vs. classical algorithms | `search_llm.py`, `eval_llm.py`, `eval_baseline.py`, `compare_knn.py`, `evaluation.py` |
+
+## Results
+
+Measured on Windows 11 with an NVIDIA RTX 4050 (6 GB), qwen3.5:4b in Ollama, temperature 0, seed 42,
+on the same 200 toxic test comments.
+
+**Quality and cost per comment** (`resultados_baseline.txt`, first of 5 runs)
+
+| System | Not toxic | chrF | Words changed | LLM calls | Tokens (in + out) | Seconds |
+|---|---|---|---|---|---|---|
+| Original comment | 11.0% | 0.735 | 0.00 | 0 | 0 | – |
+| LLM rewrites everything | 87.5% | 0.635 | 4.45 | 1.00 | 78.2 (64.3 + 13.8) | 0.507 |
+| Greedy, no LLM | 99.5% | 0.769 | 1.40 | 0 | 0 | 0.000 |
+| Greedy + LLM | 99.0% | 0.767 | 1.37 | 0.21 | 19.1 (18.6 + 0.5) | 0.031 |
+| Beam (width 3) + LLM | 99.0% | 0.769 | 1.34 | 0.28 | 25.3 (24.6 + 0.7) | 0.040 |
+
+- *Not toxic*: P(toxic) < 0.5 with our classifier. *chrF*: character overlap with the closest
+  human rewrite (0 to 1). *Words changed*: word-level Levenshtein distance to the original.
+  The original row comes from `resultados_llm.txt`.
+- Greedy + LLM makes **79% fewer LLM calls** and uses **76% fewer tokens** than the full rewrite.
+  It called the LLM in 41 of the 200 comments.
+- A run over the 200 comments took 6.0–6.3 s with greedy + LLM and 66.9–101.5 s with the full rewrite.
+- The LLM review did not raise chrF: greedy alone does as well.
+
+**LLM agreement with people** (`resultados_llm.txt`): the LLM chose what a person did in 80 of 120
+edits (accept 31/40, soften 25/40, reject 24/40). In the other 16 rejects it let a sensitive word be
+deleted. Each call used 86 input and 2.3 output tokens on average, 0.19 s.
+
+**Consistency and determinism** (`resultados_baseline.txt`): in 5 runs every system, including the
+full rewrite, gave the same 200 outputs (one hash per system). Training the classifier 5 times gave
+one set of weights. Only the run times varied (for example 66.9–101.5 s for the full rewrite).
+
+**Scalability of the components** (`resultados_knn.txt`, `results/`)
+
+| Training comments | Logistic regression | KNN |
+|---|---|---|
+| 1,000 | 11 µs | 2,841 µs |
+| 4,000 | 15 µs | 12,502 µs |
+| 24,512 | 17 µs | 80,548 µs |
+
+Detection time against comment length and against dictionary size is in `results/time_vs_length.png`
+and `results/time_vs_dictionary.png`: with a fixed dictionary all methods grow linearly with length;
+when the dictionary grows 66×, the naive scan grows 27× and Aho-Corasick 1.9×.
+
+**Remaining sources of variation:** run time (machine load), the GPU and Ollama version (not
+recorded), and the dataset version on Hugging Face (the split itself uses seed 42).
 
 ## Setup
 
@@ -111,3 +251,54 @@ Optional:
    --llm-csv llm_1.csv llm_2.csv llm_3.csv)
   (or a local model: --llm-model google/flan-t5-base)
 - Independent toxicity scorer: --tox-model s-nlp/roberta_toxicity_classifier
+
+## Repository contents
+
+| File | Purpose |
+|---|---|
+| `hugging_face_download.py` | Downloads ParaDetox and creates the train/test files |
+| `classify.py`, `main.py` | Logistic regression classifier |
+| `knn.py`, `compare_knn.py` | KNN baseline and comparison |
+| `detection.py` | Aho-Corasick detector and replacement lexicon |
+| `search_llm.py` | Greedy and beam search with LLM validation (final system) |
+| `test_search_llm.py` | Correctness tests: edits, ranking, search, LLM validation, call limit, deterministic requests |
+| `eval_llm.py`, `eval_baseline.py` | Benchmarks of the final system |
+| `evaluation.py` | Component benchmarks, tables and plots in `results/` |
+| `resultados_*.txt`, `results/` | Saved results |
+
+## Limitations
+
+- Our classifier guides the search and also judges the result, which favors our system over the
+  full rewrite.
+- chrF rewards small changes: the original comments already get 0.735.
+- Some outputs are not grammatical, and greedy does not guarantee the fewest edits.
+- ParaDetox has no conversations, so the use of context is untested.
+- Only English.
+
+## Future work
+
+Planned in the Midterm 1 report but not yet in this repository:
+
+- Judge the outputs with an external toxicity classifier.
+- Measure meaning preservation of the final system with embedding similarity, not only chrF.
+- Measure completeness of the final system (fraction of detected toxic segments that are resolved).
+- Measure peak memory and cost per comment of the final system.
+- Run the full system on workloads of increasing size and on long comments.
+- Define quality thresholds for the rewriting (not only for the classifier) before the next benchmark.
+
+Also next:
+
+- Correctness tests for Aho-Corasick and the classifier, and a test that the same comment always
+  gets the same edits.
+- Save the fixed evaluation set in the repository and record the Ollama version.
+- Connect the rewriting table of `evaluation.py` to `search_llm.py`.
+- Test comments that come with their conversation, and other languages.
+
+## References
+
+1. Anti-Defamation League. *Online Hate and Harassment: The American Experience 2023*. 2023.
+2. Hutto & Gilbert. VADER: A Parsimonious Rule-based Model for Sentiment Analysis of Social Media Text. ICWSM, 2014.
+3. Aho & Corasick. Efficient string matching: an aid to bibliographic search. *Communications of the ACM* 18(6), 1975.
+4. Logacheva et al. ParaDetox: Detoxification with Parallel Data. ACL, 2022.
+5. Cover & Hart. Nearest neighbor pattern classification. *IEEE Transactions on Information Theory* 13(1), 1967.
+6. Popović. chrF: character n-gram F-score for automatic MT evaluation. WMT, 2015.
