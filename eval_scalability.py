@@ -105,6 +105,7 @@ if __name__ == "__main__":
                         help="largest workload for the full LLM rewrite (about 0.5 s per comment)")
     parser.add_argument("--llm", choices=["ollama", "fake"], default="ollama")
     parser.add_argument("--output", default="resultados_escalabilidad")
+    parser.add_argument("--plot", default="escalabilidad.png")
     args = parser.parse_args()
 
     lines = []
@@ -243,5 +244,5 @@ if __name__ == "__main__":
             key = "beam_mb" if row["system"].startswith("beam") else "greedy_mb"
             writer.writerow({**row, "peak_mb_search": None if row["system"].startswith("LLM")
                              else peak[row["comments"]][key]})
-    save_plot(rows, "escalabilidad.png", LLM_MODEL if args.llm == "ollama" else "simulated LLM")
-    print(f"\nSaved in {args.output}.txt, {args.output}.csv and escalabilidad.png")
+    save_plot(rows, args.plot, LLM_MODEL if args.llm == "ollama" else "simulated LLM")
+    print(f"\nSaved in {args.output}.txt, {args.output}.csv and {args.plot}")

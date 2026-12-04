@@ -172,6 +172,35 @@ when the dictionary grows 66×, the naive scan grows 27× and Aho-Corasick 1.9×
 **Remaining sources of variation:** run time (machine load), the GPU and Ollama version (not
 recorded), and the dataset version on Hugging Face (the split itself uses seed 42).
 
+## Reproduce everything (one command)
+
+For anyone testing the project. Install the requirements and Ollama with the model, as in the
+Setup section below:
+
+```
+pip install -r requirements.txt
+ollama pull qwen3.5:4b          # leave Ollama open
+```
+
+Then, from the project folder:
+
+```
+python reproduce.py --quick     # about 5 min: checks that everything runs, with small workloads
+python reproduce.py             # about 40-60 min: all the results of this README
+python reproduce.py --no-llm    # only the steps that do not need Ollama
+```
+
+`reproduce.py` downloads ParaDetox if `data/` is missing, trains the classifier, runs the
+correctness tests, the classifier vs. KNN comparison, the component benchmarks and, if Ollama is
+open, `eval_llm.py`, `eval_baseline.py` and `eval_scalability.py`. It ends with a summary of every
+step (ok, FAILED or skipped). If Ollama is closed, the LLM steps are skipped and the reason is shown.
+`--quick` saves its results in `*_quick` files, so it never overwrites the saved results.
+
+The full run writes `resultados_knn.txt`, `results/`, `resultados_llm.txt`,
+`resultados_baseline.txt`, `resultados_escalabilidad.txt`/`.csv` and `escalabilidad.png`.
+Use `python3` instead of `python` on macOS and Linux. Each step can also be run on its own, as
+explained below.
+
 ## Setup
 
 python3 -m venv venv
@@ -297,6 +326,7 @@ Optional:
 | `eval_llm.py`, `eval_baseline.py` | Benchmarks of the final system |
 | `eval_scalability.py` | Final system on workloads of increasing size, and the threshold check |
 | `thresholds.py` | Predefined quality, resource, scalability and consistency thresholds |
+| `reproduce.py` | Runs every step of the evaluation in order with one command |
 | `evaluation.py` | Component benchmarks, tables and plots in `results/` |
 | `resultados_*.txt`, `results/` | Saved results |
 
