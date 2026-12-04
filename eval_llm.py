@@ -9,10 +9,6 @@ Evaluates search_llm.py with ParaDetox test comments that were not used for trai
             reject  the edit deletes a sensitive word that a person kept
                     (the LLM only has this option for sensitive words)
   Part 2: complete system (greedy and beam) against the human rewrites.
-
-Before:  python hugging_face_download.py  and  python main.py --data data/train.csv --retrain
-Usage:   python eval_llm.py                # needs Ollama running, takes a few minutes
-         python eval_llm.py --comments 50  # shorter
 """
 import argparse
 import random
