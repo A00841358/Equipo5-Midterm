@@ -8,3 +8,4 @@ data/test.csv
 data/pairs_train.csv
 data/pairs_test.csv
 docs
+*_quick*

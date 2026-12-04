@@ -92,7 +92,39 @@ resource allocation (greedy and beam search under an LLM call budget), and neare
 | M3 | Use the LLM only for ambiguous edits, with a call limit | Sensitive words or p < 0.4, at most L_max = 3 calls (`Reviewer` in `search_llm.py`) |
 | M3 | Classifier F1 ≥ 0.75 | 0.950: **met** |
 | M3 | Same outputs for the same inputs | 200 of 200 identical outputs in 5 runs: **met** |
+| M3 | Thresholds for the rewriting, resources, scalability and consistency | Fixed in `thresholds.py` before the final benchmark and checked automatically (see below) |
 | M4 | Final pipeline and benchmark vs. classical algorithms | `search_llm.py`, `eval_llm.py`, `eval_baseline.py`, `compare_knn.py`, `evaluation.py` |
+
+## Predefined thresholds (M3)
+
+The thresholds are written in `thresholds.py` and were committed before running the final benchmark
+(`eval_scalability.py`), so the git history shows that they came before the results. The scripts
+read them from that file and report whether each one was met. Comparisons are made on the same
+workload; "full LLM rewrite" is the baseline and "unchanged" is the original comment.
+
+| Id | Threshold | Limit | Checked by |
+|---|---|---|---|
+| Q1 | Comments not toxic after the edits (P(toxic) < 0.5) | ≥ 95% | `eval_scalability.py` |
+| Q2 | chrF with the human rewrite | ≥ full LLM rewrite | `eval_scalability.py` |
+| Q3 | chrF with the human rewrite | ≥ unchanged comment | `eval_scalability.py` |
+| Q4 | Words changed per comment | ≤ 2.0 | `eval_scalability.py` |
+| R1 | LLM calls per comment (average) | ≤ 0.5 | `eval_scalability.py` |
+| R2 | LLM calls in any comment | ≤ 3 (L_max) | `eval_scalability.py` |
+| R3 | LLM tokens per comment | ≤ half of the full LLM rewrite | `eval_scalability.py` |
+| R4 | Time per comment | ≤ full LLM rewrite | `eval_scalability.py` |
+| S1 | Growth of total time with the workload (log-log slope) | ≤ 1.2 | `eval_scalability.py` |
+| S2 | chrF across workloads (max − min) | ≤ 0.05 | `eval_scalability.py` |
+| C1 | Identical outputs in 5 runs, algorithm without LLM | 100% | `eval_baseline.py` |
+| C2 | Identical outputs in 5 runs, systems with LLM | ≥ 95% | `eval_baseline.py` |
+| F1 | Classifier F1 (set in the Midterm 1 report) | ≥ 0.75 | `compare_knn.py` |
+
+Each threshold is checked for greedy without LLM, greedy + LLM and beam + LLM, in every workload
+(100, 200, 400, 800 and 1,600 toxic test comments). Run:
+
+```
+python3 eval_scalability.py      # needs Ollama, about 15-20 min -> resultados_escalabilidad.txt, .csv and escalabilidad.png
+python3 eval_baseline.py         # consistency thresholds C1 and C2 -> resultados_baseline.txt
+```
 
 ## Results
 
@@ -139,6 +171,35 @@ when the dictionary grows 66×, the naive scan grows 27× and Aho-Corasick 1.9×
 
 **Remaining sources of variation:** run time (machine load), the GPU and Ollama version (not
 recorded), and the dataset version on Hugging Face (the split itself uses seed 42).
+
+## Reproduce everything (one command)
+
+For anyone testing the project. Install the requirements and Ollama with the model, as in the
+Setup section below:
+
+```
+pip install -r requirements.txt
+ollama pull qwen3.5:4b          # leave Ollama open
+```
+
+Then, from the project folder:
+
+```
+python reproduce.py --quick     # about 5 min: checks that everything runs, with small workloads
+python reproduce.py             # about 40-60 min: all the results of this README
+python reproduce.py --no-llm    # only the steps that do not need Ollama
+```
+
+`reproduce.py` downloads ParaDetox if `data/` is missing, trains the classifier, runs the
+correctness tests, the classifier vs. KNN comparison, the component benchmarks and, if Ollama is
+open, `eval_llm.py`, `eval_baseline.py` and `eval_scalability.py`. It ends with a summary of every
+step (ok, FAILED or skipped). If Ollama is closed, the LLM steps are skipped and the reason is shown.
+`--quick` saves its results in `*_quick` files, so it never overwrites the saved results.
+
+The full run writes `resultados_knn.txt`, `results/`, `resultados_llm.txt`,
+`resultados_baseline.txt`, `resultados_escalabilidad.txt`/`.csv` and `escalabilidad.png`.
+Use `python3` instead of `python` on macOS and Linux. Each step can also be run on its own, as
+explained below.
 
 ## Setup
 
@@ -263,6 +324,9 @@ Optional:
 | `search_llm.py` | Greedy and beam search with LLM validation (final system) |
 | `test_search_llm.py` | Correctness tests: edits, ranking, search, LLM validation, call limit, deterministic requests |
 | `eval_llm.py`, `eval_baseline.py` | Benchmarks of the final system |
+| `eval_scalability.py` | Final system on workloads of increasing size, and the threshold check |
+| `thresholds.py` | Predefined quality, resource, scalability and consistency thresholds |
+| `reproduce.py` | Runs every step of the evaluation in order with one command |
 | `evaluation.py` | Component benchmarks, tables and plots in `results/` |
 | `resultados_*.txt`, `results/` | Saved results |
 
@@ -282,7 +346,6 @@ Planned in the Midterm 1 report but not yet in this repository:
 - Judge the outputs with an external toxicity classifier.
 - Measure meaning preservation of the final system with embedding similarity, not only chrF.
 - Measure completeness of the final system (fraction of detected toxic segments that are resolved).
-- Define quality thresholds for the rewriting (not only for the classifier) before the next benchmark.
 
 Also next:
 

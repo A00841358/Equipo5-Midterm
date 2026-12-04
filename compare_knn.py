@@ -5,6 +5,7 @@ import tracemalloc
 
 from classify import train, classify, load_csv
 from knn import knn_train, knn_classify
+from thresholds import MIN_CLASSIFIER_F1
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--train", default="data/train.csv")
@@ -82,3 +83,16 @@ for size in sizes:
     knn_time = (time.perf_counter() - start) / len(sample) * 1e6
 
     print(f"{size:>17} | {logistic_time:>16.0f} us | {knn_time:>7.0f} us")
+
+print("\nQuality on the test data (ParaDetox)")
+print(f"{'model':20}{'accuracy':>10}{'precision':>11}{'recall':>8}{'F1':>7}{'train s':>9}"
+      f"{'classify us/comment':>21}{'train MB':>10}")
+for name, scores, train_seconds, classify_seconds, memory in (
+        ("logistic regression", logistic_quality, logistic_train_seconds, logistic_classify_seconds, logistic_memory),
+        ("KNN", knn_quality, knn_train_seconds, knn_classify_seconds, knn_memory)):
+    accuracy, precision, recall, f1 = scores
+    print(f"{name:20}{accuracy:>10.3f}{precision:>11.3f}{recall:>8.3f}{f1:>7.3f}{train_seconds:>9.2f}"
+          f"{classify_seconds / len(test_comments) * 1e6:>21.0f}{memory:>10.1f}")
+print(f"Accuracy of always answering 'not toxic': {always_zero_accuracy:.3f}")
+met = "yes" if logistic_quality[3] >= MIN_CLASSIFIER_F1 else "NO"
+print(f"Threshold (thresholds.py): logistic regression F1 >= {MIN_CLASSIFIER_F1}: {logistic_quality[3]:.3f}, met: {met}")

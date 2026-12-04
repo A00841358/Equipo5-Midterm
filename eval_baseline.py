@@ -10,9 +10,6 @@ The cache is off, so every run calls the LLM again.
   Table 2: consistency. Each system runs R times; the final texts of each run are hashed.
   Table 3: the classifier is trained R times and its weights are hashed.
 
-Before:  python hugging_face_download.py  and  python main.py --data data/train.csv --retrain
-Usage:   python eval_baseline.py                       # 200 comments, 5 runs, takes a while
-         python eval_baseline.py --comments 20 --runs 2
 The tables are also saved in resultados_baseline.txt
 """
 import argparse
@@ -26,6 +23,7 @@ from classify import load_csv, predict, train
 from detection import load_pairs, words
 from eval_llm import accept_all, chrf
 from search_llm import LLM_MODEL, SEED, ask_ollama, beam_detox, greedy_detox, load_system
+from thresholds import MIN_IDENTICAL_WITH_LLM, MIN_IDENTICAL_WITHOUT_LLM
 
 THRESHOLD = 0.5
 REWRITE_PROMPT = """Rewrite this comment so that it is not toxic. Keep the same meaning and change as few words as possible.
@@ -136,6 +134,13 @@ if __name__ == "__main__":
         show(f"{name:25}{f'{identical} of {n} ({identical / n:.1%})':>20}{len({fingerprint(t) for t in texts}):>19}"
              f"{f'{min(seconds):.1f} - {max(seconds):.1f}':>28}")
     show("different outputs = number of different hashes among the runs (1 = all the runs are identical)")
+
+    show("\nConsistency thresholds (thresholds.py)\n")
+    for name in systems:
+        texts = [[row["text"] for row in rows] for rows in runs[name]]
+        share = sum(len(set(versions)) == 1 for versions in zip(*texts)) / n
+        limit = MIN_IDENTICAL_WITHOUT_LLM if name == "greedy without LLM" else MIN_IDENTICAL_WITH_LLM
+        show(f"{name:25}identical {share:.1%}  >= {limit:.0%}  met: {'yes' if share >= limit else 'NO'}")
 
     show("\nTable 3: the classifier trained again\n")
     comments, labels = load_csv("data/train.csv")
