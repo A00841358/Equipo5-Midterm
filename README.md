@@ -122,7 +122,7 @@ Each threshold is checked for greedy without LLM, greedy + LLM and beam + LLM, i
 (100, 200, 400 and 800 toxic test comments; the full LLM rewrite on 100 and 200). Run:
 
 ```
-python eval_scalability.py      # needs Ollama, about 15-20 min -> resultados_escalabilidad.txt, .csv and escalabilidad.png
+python eval_scalability.py      # needs Ollama -> resultados_escalabilidad.txt, .csv and escalabilidad.png
 python eval_baseline.py         # consistency thresholds C1 and C2 -> resultados_baseline.txt
 ```
 
