@@ -92,7 +92,7 @@ resource allocation (greedy and beam search under an LLM call budget), and neare
 | M3 | Use the LLM only for ambiguous edits, with a call limit | Sensitive words or p < 0.4, at most L_max = 3 calls (`Reviewer` in `search_llm.py`) |
 | M3 | Classifier F1 ≥ 0.75 | 0.950: **met** |
 | M3 | Same outputs for the same inputs | 200 of 200 identical outputs in 5 runs: **met** |
-| M3 | Thresholds for the rewriting, resources, scalability and consistency | Fixed in `thresholds.py` before the final benchmark and checked automatically (see below) |
+| M3 | Thresholds for the rewriting, resources, scalability and consistency | Fixed in `thresholds.py` before the final benchmark: 29 of 30 met (see Results) |
 | M4 | Final pipeline and benchmark vs. classical algorithms | `search_llm.py`, `eval_llm.py`, `eval_baseline.py`, `compare_knn.py`, `evaluation.py` |
 
 ## Predefined thresholds (M3)
@@ -119,7 +119,7 @@ workload; "full LLM rewrite" is the baseline and "unchanged" is the original com
 | F1 | Classifier F1 (set in the Midterm 1 report) | ≥ 0.75 | `compare_knn.py` |
 
 Each threshold is checked for greedy without LLM, greedy + LLM and beam + LLM, in every workload
-(100, 200, 400, 800 and 1,600 toxic test comments). Run:
+(100, 200, 400 and 800 toxic test comments; the full LLM rewrite on 100 and 200). Run:
 
 ```
 python eval_scalability.py      # needs Ollama, about 15-20 min -> resultados_escalabilidad.txt, .csv and escalabilidad.png
@@ -156,6 +156,37 @@ deleted. Each call used 86 input and 2.3 output tokens on average, 0.19 s.
 **Consistency and determinism** (`resultados_baseline.txt`): in 5 runs every system, including the
 full rewrite, gave the same 200 outputs (one hash per system). Training the classifier 5 times gave
 one set of weights. Only the run times varied (for example 66.9–101.5 s for the full rewrite).
+
+**Scalability of the final system and threshold check** (`resultados_escalabilidad.txt`, `escalabilidad.png`)
+
+`eval_scalability.py` ran the final system on nested workloads of 100, 200, 400 and 800 toxic test
+comments (the first 200 are the sample above), and the full LLM rewrite on 100 and 200. This
+benchmark ran with Ollama on the CPU (Windows 11, Intel processor with 12 cores), qwen3.5:4b,
+temperature 0, seed 42.
+
+| Comments | System | Time per comment | LLM calls | Tokens | Not toxic | chrF | Words changed |
+|---|---|---|---|---|---|---|---|
+| 100 | LLM rewrites everything | 3.71 s | 1.00 | 77.9 | 90.0% | 0.646 | 4.61 |
+| 200 | LLM rewrites everything | 3.72 s | 1.00 | 78.4 | 87.5% | 0.633 | 4.75 |
+| 100 | Greedy + LLM | 0.64 s | 0.20 | 17.8 | 98.0% | 0.755 | 1.26 |
+| 200 | Greedy + LLM | 0.66 s | 0.21 | 19.1 | 99.0% | 0.769 | 1.36 |
+| 400 | Greedy + LLM | 0.61 s | 0.26 | 22.9 | 98.8% | 0.784 | 1.39 |
+| 800 | Greedy + LLM | 0.72 s | 0.23 | 20.8 | 98.1% | 0.770 | 1.42 |
+
+- **Time** grows linearly with the workload: log-log slope 1.04 for greedy + LLM and 1.01 for the
+  full rewrite. Greedy + LLM is about 5.6 times faster per comment than the full rewrite. Greedy
+  without LLM processes 1,400–4,700 comments per second.
+- **Quality and LLM use** stay stable: chrF changes by at most 0.029 between workloads, 98–99% of the
+  comments end below τ, and greedy + LLM uses 0.20–0.26 calls and 18–23 tokens per comment
+  (78 for the full rewrite).
+- **Memory**: the peak memory of the search is 0.04–0.05 MB at every workload. Comments are processed
+  one at a time, so memory does not grow with the number of comments.
+- **Thresholds**: 29 of 30 checks were met in every workload. Greedy without LLM and greedy + LLM
+  meet all ten. Beam + LLM misses S1: its total time grew with a slope of 1.37 (limit 1.2), because
+  its time per comment rose from 0.49 s at 100 comments to about 1.0 s at 400 and 800, as it made
+  more LLM calls (0.26 to 0.33 per comment). The consistency thresholds C1 and C2 are met by the
+  5 runs in `resultados_baseline.txt` (200 of 200 identical outputs), and the classifier F1 of 0.950
+  meets F1 ≥ 0.75 (`resultados_knn.txt`).
 
 **Scalability of the components** (`resultados_knn.txt`, `results/`)
 
@@ -406,6 +437,8 @@ Planned in the Midterm 1 report but not yet in this repository:
 - Judge the outputs with an external toxicity classifier.
 - Measure meaning preservation of the final system with embedding similarity, not only chrF.
 - Measure completeness of the final system (fraction of detected toxic segments that are resolved).
+- Run the scalability benchmark on larger workloads (1,600 comments or more), with the full LLM
+  rewrite beyond 200 comments.
 
 Also next:
 

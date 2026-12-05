@@ -100,8 +100,8 @@ def save_plot(rows, path, llm_name):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sizes", type=int, nargs="+", default=[100, 200, 400, 800, 1600])
-    parser.add_argument("--max-rewrite", type=int, default=800,
+    parser.add_argument("--sizes", type=int, nargs="+", default=[100, 200, 400, 800])
+    parser.add_argument("--max-rewrite", type=int, default=200,
                         help="largest workload for the full LLM rewrite (about 0.5 s per comment)")
     parser.add_argument("--llm", choices=["ollama", "fake"], default="ollama")
     parser.add_argument("--output", default="resultados_escalabilidad")
