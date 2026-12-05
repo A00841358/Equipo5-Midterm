@@ -122,8 +122,8 @@ Each threshold is checked for greedy without LLM, greedy + LLM and beam + LLM, i
 (100, 200, 400, 800 and 1,600 toxic test comments). Run:
 
 ```
-python3 eval_scalability.py      # needs Ollama, about 15-20 min -> resultados_escalabilidad.txt, .csv and escalabilidad.png
-python3 eval_baseline.py         # consistency thresholds C1 and C2 -> resultados_baseline.txt
+python eval_scalability.py      # needs Ollama, about 15-20 min -> resultados_escalabilidad.txt, .csv and escalabilidad.png
+python eval_baseline.py         # consistency thresholds C1 and C2 -> resultados_baseline.txt
 ```
 
 ## Results
@@ -169,6 +169,13 @@ Detection time against comment length and against dictionary size is in `results
 and `results/time_vs_dictionary.png`: with a fixed dictionary all methods grow linearly with length;
 when the dictionary grows 66×, the naive scan grows 27× and Aho-Corasick 1.9×.
 
+**Classifier quality** on the complete test set (`resultados_knn.txt`)
+
+| Model | Accuracy | F1 |
+|---|---|---|
+| Logistic regression | 0.962 | 0.950 |
+| KNN (k = 5) | 0.797 | 0.678 |
+
 **Remaining sources of variation:** run time (machine load), the GPU and Ollama version (not
 recorded), and the dataset version on Hugging Face (the split itself uses seed 42).
 
@@ -201,117 +208,169 @@ The full run writes `resultados_knn.txt`, `results/`, `resultados_llm.txt`,
 Use `python3` instead of `python` on macOS and Linux. Each step can also be run on its own, as
 explained below.
 
-## Setup
+## Setup and step-by-step use
 
-python3 -m venv venv
-source venv/bin/activate       
-Windows: venv\Scripts\activate
-pip install -r requirements.txt   # only needed to download the dataset and for the plots
+### The system in short
 
-On Windows use `python` instead of `python3` in all the commands.
+Lowers the toxicity of a comment by changing as few words as possible.
 
-## Get the data and train the model
+```
+This is a fucking stupid idea, I hate it   ->   This is a bad idea, I hate it
+```
 
-python3 hugging_face_download.py:
-downloads ParaDetox (s-nlp/paradetox) and creates data/train.csv and data/test.csv (text,label: toxic = 1, neutral = 0)
-plus data/pairs_train.csv and data/pairs_test.csv (toxic,neutral) for detection.py.
-80% train / 20% test, split by toxic comment so no test sentence is seen during training.
+How it works:
 
-python3 main.py --data data/train.csv --retrain:
-trains and saves model.json
-
-Important: always run it this way the first time, and again every time the data changes.
-- If model.json already exists, `python3 main.py` (without --retrain) just loads it and does not train again,
-  so it can silently use a model trained with old data (e.g. the previous tweet_eval dataset).
-- The default --data path is data/train_sample.csv, which does not exist, so always pass --data data/train.csv.
-
-After that, `python3 main.py` reuses the saved model.json.
-
-## Detoxify comments (search_llm.py)
-
-Lowers the toxicity of a comment by changing as few words as possible:
-
-1. Logistic regression gives the toxicity score. Below 0.5 the comment is not changed.
-2. Aho-Corasick finds the toxic words (detection.py).
-3. The possible replacements come from what people wrote in ParaDetox (data/pairs_train.csv).
+1. Logistic regression with n-grams gives the toxicity score. Below 0.5 the comment is not changed.
+2. Aho-Corasick finds the toxic words.
+3. The possible replacements come from what people wrote in the ParaDetox dataset.
 4. Greedy or beam search applies the best edits and stops as soon as the score is below 0.5.
 5. A local LLM reviews only the ambiguous edits: sensitive words (death, kill...) and changes that
    less than 40% of people would make. It answers accept, soften or reject, with at most 3 calls per comment.
 
-### Install the LLM (once)
+### 1. Install
 
-Install [Ollama](https://ollama.com/download), leave it open and download the model (3.3 GB):
+You need Python 3 (tested with 3.12 and 3.14). Run all the commands from the project folder.
+
+```
+git clone https://github.com/A00841358/Equipo5-Midterm.git
+cd Equipo5-Midterm
+```
+
+Windows (PowerShell):
+
+```
+python -m venv venv
+venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+If PowerShell does not let you activate the environment, run
+`Set-ExecutionPolicy -Scope Process RemoteSigned` and try again. It only affects that window.
+
+macOS and Linux:
+
+```
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+With the environment active, `python` works the same on every system.
+
+### 2. Get the data and train the model
+
+Do this once, before anything else:
+
+```
+python hugging_face_download.py
+python main.py --data data/train.csv --retrain
+```
+
+The first command downloads `s-nlp/paradetox` and creates:
+
+- `data/train.csv` and `data/test.csv`: text,label (toxic = 1, neutral = 0), 24,512 and 6,139 comments
+- `data/pairs_train.csv` and `data/pairs_test.csv`: toxic,neutral, 15,669 and 3,943 pairs
+
+The split is 80% train and 20% test by toxic comment, so no test sentence is seen during training.
+The "unauthenticated requests" warning from Hugging Face can be ignored.
+
+The second command trains the classifier, saves `model.json` and classifies six example comments.
+After that, `python main.py` loads the saved model without training again.
+
+If the data changes, train again with `--retrain`. Without it, `main.py` keeps using the old `model.json`.
+Always pass `--data data/train.csv` when training, because the default path does not exist.
+
+### 3. Install the LLM
+
+Install [Ollama](https://ollama.com/download), leave it open and download the model once (3.3 GB):
 
 ```
 ollama pull qwen3.5:4b
 ```
 
-It was tested on Windows 11 with an NVIDIA RTX 4050 (6 GB).
+It was tested on Windows 11 with an NVIDIA RTX 4050 (6 GB). The model runs on your computer, with no API key.
 
-### Run it
+You can skip this step to try the project. Only `search_llm.py` (without `--llm fake`), `eval_llm.py`,
+`eval_baseline.py` and `eval_scalability.py` need Ollama.
 
-First download the data and train the model (section above). Then:
-
-```
-python3 search_llm.py                                    # demo with greedy search
-python3 search_llm.py --beam 3                           # beam search
-python3 search_llm.py --comment "Your videos are trash" --context "A comment on a video"
-python3 search_llm.py --llm fake                         # simulated LLM, works without Ollama
-python3 -m unittest test_search_llm                      # tests, work without Ollama
-```
-
-### Evaluate it
-
-Both scripts need Ollama open and use the same 200 toxic comments from the test data.
+### 4. Run the system
 
 ```
-python3 eval_llm.py         # LLM answers vs. what people did, and quality of greedy and beam (about 2 min)
-python3 eval_baseline.py    # comparison with "the LLM rewrites everything", and consistency in 5 runs (about 10 min)
+python search_llm.py               # demo with greedy search
+python search_llm.py --beam 3      # demo with beam search
+python search_llm.py --llm fake    # simulated LLM, works without Ollama
 ```
 
-eval_llm.py prints its tables and eval_baseline.py also saves them in resultados_baseline.txt. Saved results:
+With your own comment (the context is optional):
 
-- resultados_llm.txt: output of eval_llm.py
-- resultados_baseline.txt: output of eval_baseline.py
-- resultados_knn.txt: logistic regression vs. KNN with all the ParaDetox data (times and quality)
+```
+python search_llm.py --comment "Your videos are trash" --context "A comment on a video"
+```
 
-| Average per comment | Non-toxic | chrF | Words changed | LLM calls | Tokens |
-|---|---|---|---|---|---|
-| LLM rewrites everything | 87.5% | 0.635 | 4.45 | 1.00 | 78.2 |
-| Greedy without LLM | 99.5% | 0.769 | 1.40 | 0 | 0 |
-| Greedy + LLM | 99.0% | 0.767 | 1.37 | 0.21 | 19.1 |
-| Beam (width 3) + LLM | 99.0% | 0.769 | 1.34 | 0.28 | 25.3 |
+For each comment it prints the new text, the score before and after, the edits, and the LLM calls, tokens and time.
+The first call is slower because Ollama has to load the model.
 
-Limitations: "non-toxic" is decided by our own classifier, which favors our system. chrF rewards small
-changes (the original comment without any edit gets 0.735). Some outputs are not grammatical.
+Other options: `--threshold` (target score, 0.5 by default) and `--l-max` (maximum LLM calls per comment, 3 by default).
 
-## Evaluate and compare
-python3 compare_knn.py     # logistic regression vs. KNN baseline
+### 5. Run the tests
 
-## Evaluation (numbers, tables and plots for the report)
-python3 evaluation.py                 # everything: detection, KNN, rewriting quality
-python3 evaluation.py --skip-knn      # faster, without the KNN comparison
-python3 evaluation.py --skip-determinism   # without retraining in new processes
+```
+python -m unittest test_search_llm
+```
 
-Outputs in results/: tables.md (all tables in Markdown), one .csv per table,
-time_vs_length.png, time_vs_dictionary.png, scalability.png, and config.json (seed, sample sizes, machine, git commit).
-Fixed setup: seed 42, the same 500 toxic comments from pairs_test (saved in results/sample_comments.csv).
+There are 27 tests. They do not need Ollama, the data or the trained model.
 
-Tables: detection (naive vs Aho-Corasick), time vs length, time vs dictionary size,
-classification (logistic vs KNN), rewriting quality (incl. completeness), quality thresholds
-(met / not met, defined in CONFIG["quality_thresholds"]), scalability (100-2000 comments),
-consistency (repeated executions) and determinism (retrained in new processes with different
-PYTHONHASHSEED, plus the remaining sources of variation).
+### 6. Reproduce the results
+
+All of these need step 2. The times are approximate and depend on the computer.
+
+| Command | Needs Ollama | Time | Output |
+|---|---|---|---|
+| `python compare_knn.py` | No | about 10 min | Prints the time per comment of logistic regression and KNN |
+| `python evaluation.py` | No | 5 to 10 min | `results/` |
+| `python evaluation.py --skip-knn` | No | about 1 min | `results/`, without the KNN comparison |
+| `python eval_llm.py` | Yes | about 2 min | Prints the tables |
+| `python eval_baseline.py` | Yes | about 10 min | Prints the tables and saves `resultados_baseline.txt` |
+| `python eval_scalability.py` | Yes | 15 to 20 min | Prints the tables and saves `resultados_escalabilidad.txt` and `.csv`, and `escalabilidad.png` if matplotlib is installed |
+
+`reproduce.py` runs all of them in order (see "Reproduce everything" above).
+`evaluation.py`, `eval_baseline.py` and `eval_scalability.py` overwrite the saved results. The times change a little in every run.
+Do not let the computer go to sleep while they run, because that time is counted too.
+
+For a quick check of the LLM scripts, use fewer comments:
+
+```
+python eval_llm.py --comments 50
+python eval_baseline.py --comments 20 --runs 2 --output quick_test.txt
+```
+
+#### What evaluation.py saves in results/
+
+- `tables.md`: all the tables. There is also one .csv per table.
+- `time_vs_length.png` and `time_vs_dictionary.png`: naive search and Aho-Corasick
+- `config.json`: seed, sample sizes, machine and git commit
+- `sample_comments.csv`: the 500 test comments used (seed 42)
+- `rewriting_examples.csv`: rewriting examples
+
+The row "Ours: Aho-Corasick + lexicon" replaces every detected word and does not use the search or the LLM.
+The complete system is measured in `eval_llm.py`, `eval_baseline.py` and `eval_scalability.py`.
 
 Optional:
-- pip install matplotlib             -> plots
-- pip install sentence-transformers  -> meaning preservation with embeddings (otherwise n-gram cosine)
-- LLM baseline: send results/sample_comments.csv to the LLM, save a CSV with columns toxic,rewrite and run
-  python3 evaluation.py --llm-csv data/llm_rewrites.csv
-  (pass 2+ CSVs from repeated runs of the same LLM to measure its consistency:
-   --llm-csv llm_1.csv llm_2.csv llm_3.csv)
-  (or a local model: --llm-model google/flan-t5-base)
-- Independent toxicity scorer: --tox-model s-nlp/roberta_toxicity_classifier
+
+- `pip install sentence-transformers` measures meaning with embeddings, like the saved tables.
+  Without it, the script uses n-gram similarity and those two columns change.
+- `pip install transformers torch` is needed for `--tox-model s-nlp/roberta_toxicity_classifier`
+  (independent toxicity classifier) and `--llm-model google/flan-t5-base` (another LLM as baseline).
+- `--llm-csv file.csv` evaluates rewrites made by any LLM. The file needs the columns toxic,rewrite
+  for the comments in `results/sample_comments.csv`.
+
+## Common problems
+
+| Problem | Solution |
+|---|---|
+| `Ollama is not answering` | Open Ollama and check that `ollama list` shows `qwen3.5:4b` |
+| `data/train.csv` or `model.json` is missing | Run step 2 |
+| `No module named 'datasets'` | Activate the environment and run `pip install -r requirements.txt` |
 
 ## Repository contents
 
@@ -335,6 +394,7 @@ Optional:
 - Our classifier guides the search and also judges the result, which favors our system over the
   full rewrite.
 - chrF rewards small changes: the original comments already get 0.735.
+- The LLM does not improve the averages. It only reviews the ambiguous edits.
 - Some outputs are not grammatical, and greedy does not guarantee the fewest edits.
 - ParaDetox has no conversations, so the use of context is untested.
 - Only English.
