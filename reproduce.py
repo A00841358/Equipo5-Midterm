@@ -5,6 +5,7 @@ Runs the whole evaluation in the right order with one command, so anyone can rep
     python reproduce.py            # everything, about 40-60 min (needs Ollama with qwen3.5:4b)
     python reproduce.py --quick    # small workloads, about 5 min, to check that everything runs
     python reproduce.py --no-llm   # only the steps that do not need Ollama
+    python reproduce.py --only-llm # only the steps that need Ollama (the others were already run)
 
 Steps: download the data (only if data/ is missing) -> train the classifier -> correctness tests ->
 classifier vs. KNN -> component benchmarks -> (Ollama) LLM vs. people -> final system vs. full LLM
@@ -86,6 +87,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--quick", action="store_true", help="small workloads, about 5 min")
     mode.add_argument("--no-llm", action="store_true", help="only the steps that do not need Ollama")
+    mode.add_argument("--only-llm", action="store_true", help="only the steps that need Ollama")
     args = parser.parse_args()
 
     summary = []
@@ -103,7 +105,11 @@ if __name__ == "__main__":
         sys.exit("Training failed; nothing else can run.")
 
     reason = None if args.no_llm else ollama_ready()
+    if args.only_llm and reason:
+        sys.exit(f"Nothing to run: {reason}")
     for name, command, needs_llm, log_path in steps(args.quick):
+        if args.only_llm and not needs_llm:
+            continue
         if needs_llm and (args.no_llm or reason):
             summary.append((name, None, 0.0))
             continue

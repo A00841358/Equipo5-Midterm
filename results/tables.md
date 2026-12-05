@@ -1,6 +1,6 @@
 # Evaluation results
 
-Generated 2026-12-03 11:10 — configuration and machine in results/config.json.
+Generated 2026-12-04 17:35 — configuration and machine in results/config.json.
 
 ## Detector threshold tuning (validation pairs from train)
 
@@ -18,9 +18,9 @@ Chosen min_weight = 0.5 (best F1, precision breaks ties).
 
 | algorithm | comments | dictionary words | total time (ms) | time per comment (us) | peak memory (MB) | preprocessing (ms) | structure memory (MB) | speedup vs naive |
 |---|---|---|---|---|---|---|---|---|
-| Naive (Python, re-read per word) | 500 | 1641 | 1,544 | 3,087 | 0.423 | 0 | 0 | 1.00 |
-| Naive (str.find, re-read per word) | 500 | 1641 | 125 | 249 | 0.423 | 0 | 0 | 12.38 |
-| Aho-Corasick | 500 | 1641 | 17.87 | 35.73 | 0.423 | 16.51 | 2.58 | 86.40 |
+| Naive (Python, re-read per word) | 500 | 1641 | 815 | 1,630 | 0.423 | 0 | 0 | 1.00 |
+| Naive (str.find, re-read per word) | 500 | 1641 | 59.85 | 120 | 0.423 | 0 | 0 | 13.62 |
+| Aho-Corasick | 500 | 1641 | 7.81 | 15.62 | 0.423 | 12.79 | 2.58 | 104 |
 
 Average comment length: 55 characters. Preprocessing = building the Aho-Corasick trie and failure links (done once); structure memory = peak memory while building it. All algorithms return the same matches, so detection quality is the same: precision 0.560, recall 0.499, F1 0.528.
 
@@ -28,28 +28,28 @@ Average comment length: 55 characters. Preprocessing = building the Aho-Corasick
 
 | length (chars) | naive_python_us | naive_find_us | aho_corasick_us |
 |---|---|---|---|
-| 50 | 4,720 | 456 | 54.08 |
-| 100 | 5,426 | 599 | 142 |
-| 200 | 20,973 | 1,255 | 396 |
-| 400 | 30,257 | 2,519 | 413 |
-| 800 | 58,596 | 3,888 | 1,129 |
-| 1600 | 137,022 | 3,642 | 914 |
-| 3200 | 224,198 | 9,954 | 1,716 |
+| 50 | 1,517 | 146 | 32.24 |
+| 100 | 3,128 | 212 | 57.84 |
+| 200 | 5,926 | 297 | 103 |
+| 400 | 13,042 | 1,111 | 132 |
+| 800 | 27,057 | 916 | 260 |
+| 1600 | 64,770 | 2,251 | 440 |
+| 3200 | 120,675 | 3,582 | 760 |
 
-Times in microseconds, dictionary of 1641 words. Log-log slopes (1 = linear in n): naive_python_us 0.982, naive_find_us 0.721, aho_corasick_us 0.780. Theory: naive O(n·m·L), Aho-Corasick O(n + z) (z = matches); with a fixed dictionary both are linear in n and differ by a factor that grows with m (see the next table).
+Times in microseconds, dictionary of 1641 words. Log-log slopes (1 = linear in n): naive_python_us 1.07, naive_find_us 0.796, aho_corasick_us 0.745. Theory: naive O(n·m·L), Aho-Corasick O(n + z) (z = matches); with a fixed dictionary both are linear in n and differ by a factor that grows with m (see the next table).
 
 ## Detection time per comment vs dictionary size
 
 | dictionary words | naive_python_us | naive_find_us | aho_corasick_us |
 |---|---|---|---|
-| 25 | 1,992 | 124 | 389 |
-| 50 | 3,043 | 89.16 | 236 |
-| 100 | 4,746 | 213 | 420 |
-| 200 | 6,706 | 281 | 476 |
-| 400 | 14,977 | 867 | 573 |
-| 800 | 28,052 | 1,037 | 713 |
-| 1600 | 52,377 | 2,054 | 710 |
-| 1641 | 54,415 | 3,413 | 731 |
+| 25 | 443 | 36.18 | 147 |
+| 50 | 835 | 60.86 | 165 |
+| 100 | 1,588 | 108 | 180 |
+| 200 | 3,548 | 198 | 180 |
+| 400 | 8,599 | 335 | 140 |
+| 800 | 13,501 | 685 | 228 |
+| 1600 | 26,909 | 1,179 | 237 |
+| 1641 | 29,906 | 1,090 | 223 |
 
 Comments of 800 characters, dictionary = the highest-weight words. Theory: the naive time grows linearly with m, Aho-Corasick does not depend on m (only on n and the matches).
 
@@ -57,8 +57,8 @@ Comments of 800 characters, dictionary = the highest-weight words. Theory: the n
 
 | model | accuracy | precision | recall | f1 | train time (s) | train peak memory (MB) | classify time per comment (us) | classify peak memory (MB) |
 |---|---|---|---|---|---|---|---|---|
-| Logistic regression (ours) | 0.965 | 0.978 | 0.930 | 0.953 | 10.46 | 12.52 | 25.50 | 0.019 |
-| KNN baseline (k=5) | 0.798 | 0.873 | 0.557 | 0.680 | 0.477 | 37.35 | 91,288 | 2.93 |
+| Logistic regression (ours) | 0.965 | 0.978 | 0.930 | 0.953 | 8.85 | 12.52 | 28.29 | 0.019 |
+| KNN baseline (k=5) | 0.798 | 0.873 | 0.557 | 0.680 | 0.248 | 37.35 | 48,558 | 2.93 |
 
 2000 comments from test.csv, 24512 training comments. Majority-class accuracy: 0.616. KNN 'training' only stores the vectors; its cost is at classification time (compares against every training comment).
 
@@ -67,7 +67,7 @@ Comments of 800 characters, dictionary = the highest-weight words. Theory: the n
 | system | toxicity before | toxicity after | toxicity reduction (%) | non-toxic after (%) | word edits (mean) | edited words (%) | similarity to original | similarity to human ref. | time per comment (us) |
 |---|---|---|---|---|---|---|---|---|---|
 | No change (lower bound) | 0.930 | 0.930 | 0 | 6.20 | 0 | 0 | 1.00 | 0.811 | n/a |
-| Ours: Aho-Corasick + lexicon | 0.930 | 0.021 | 97.72 | 100 | 3.30 | 32.49 | 0.836 | 0.791 | 101 |
+| Ours: Aho-Corasick + lexicon | 0.930 | 0.021 | 97.72 | 100 | 3.30 | 32.49 | 0.836 | 0.791 | 40.79 |
 | Human rewrite (ParaDetox reference) | 0.930 | 0.048 | 94.85 | 98.80 | 3.91 | 37.83 | 0.777 | 1.00 | n/a |
 
 500 toxic comments from pairs_test. Toxicity scored with: our logistic regression. Meaning preservation: embedding cosine (all-MiniLM-L6-v2). 'No change' and 'Human rewrite' are the lower and upper reference points. Time n/a = outputs were not generated by this script.

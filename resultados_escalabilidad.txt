@@ -1,0 +1,76 @@
+LLM: qwen3.5:4b, temperature 0, seed 42, no cache | workloads: 100, 200, 400, 800 toxic test comments (nested)
+The full LLM rewrite was run up to 200 comments.
+
+Table 1: resources and quality as the workload grows
+
+system                    comments  total s  ms/comment  comments/s  calls  tokens  not toxic   chrF  words changed
+LLM rewrites everything        100   370.87     3708.67         0.3   1.00    77.9      90.0%  0.646           4.61
+LLM rewrites everything        200   744.47     3722.33         0.3   1.00    78.4      87.5%  0.633           4.75
+greedy without LLM             100     0.07        0.69      1442.6   0.00     0.0      99.0%  0.755           1.32
+greedy without LLM             200     0.08        0.42      2369.0   0.00     0.0      99.5%  0.769           1.40
+greedy without LLM             400     0.09        0.21      4669.4   0.00     0.0      99.0%  0.784           1.38
+greedy without LLM             800     0.19        0.23      4260.0   0.00     0.0      98.2%  0.769           1.42
+greedy + LLM                   100    64.35      643.52         1.6   0.20    17.8      98.0%  0.755           1.26
+greedy + LLM                   200   132.22      661.10         1.5   0.21    19.1      99.0%  0.769           1.36
+greedy + LLM                   400   244.79      611.97         1.6   0.26    22.9      98.8%  0.784           1.39
+greedy + LLM                   800   577.29      721.61         1.4   0.23    20.8      98.1%  0.770           1.42
+beam 3 + LLM                   100    49.44      494.44         2.0   0.26    23.5      98.0%  0.758           1.23
+beam 3 + LLM                   200   115.55      577.76         1.7   0.28    25.3      99.0%  0.770           1.33
+beam 3 + LLM                   400   405.25     1013.12         1.0   0.33    29.6      99.2%  0.785           1.36
+beam 3 + LLM                   800   776.36      970.45         1.0   0.30    27.5      99.1%  0.771           1.40
+'not toxic' is decided by our own classifier, which our system uses to search: it favors our system.
+
+Table 2: peak memory of the search (Python, without LLM)
+
+ comments  greedy MB  beam 3 MB
+      100       0.04       0.05
+      200       0.04       0.04
+      400       0.04       0.04
+      800       0.04       0.05
+Measured with tracemalloc in a separate pass, so it does not slow down the times of Table 1.
+The model and the detector are loaded once before (not included); the LLM runs in Ollama's process.
+
+Table 3: growth of the total time (log-log slope, 1 = linear)
+
+LLM rewrites everything    1.01
+greedy without LLM         0.43
+greedy + LLM               1.04
+beam 3 + LLM               1.37
+chrF of the unchanged comment per workload: 100: 0.723, 200: 0.735, 400: 0.751, 800: 0.737
+
+Table 4: predefined thresholds (thresholds.py), checked in every workload
+
+system              threshold                                                  worst value     limit         met
+greedy without LLM  Q1 not toxic after the edits                                     0.983  >= 0.950         yes
+greedy without LLM  Q2 closer to the human rewrite than the full LLM rewrite         0.755  >= 0.646         yes
+greedy without LLM  Q3 closer to the human rewrite than the unchanged comment        0.755  >= 0.723         yes
+greedy without LLM  Q4 few words changed per comment                                 1.424  <= 2.000         yes
+greedy without LLM  R1 LLM calls per comment (average)                               0.000  <= 0.500         yes
+greedy without LLM  R2 LLM calls in any comment                                      0.000  <= 3.000         yes
+greedy without LLM  R3 tokens at most half of the full LLM rewrite                   0.000 <= 38.975         yes
+greedy without LLM  R4 time per comment below the full LLM rewrite                   0.693<= 3708.670         yes
+greedy without LLM  S1 time grows at most linearly (log-log slope)                   0.433  <= 1.200         yes
+greedy without LLM  S2 chrF stable across workloads (max - min)                      0.029  <= 0.050         yes
+greedy + LLM        Q1 not toxic after the edits                                     0.980  >= 0.950         yes
+greedy + LLM        Q2 closer to the human rewrite than the full LLM rewrite         0.755  >= 0.646         yes
+greedy + LLM        Q3 closer to the human rewrite than the unchanged comment        0.755  >= 0.723         yes
+greedy + LLM        Q4 few words changed per comment                                 1.421  <= 2.000         yes
+greedy + LLM        R1 LLM calls per comment (average)                               0.255  <= 0.500         yes
+greedy + LLM        R2 LLM calls in any comment                                      2.000  <= 3.000         yes
+greedy + LLM        R3 tokens at most half of the full LLM rewrite                  19.075 <= 39.197         yes
+greedy + LLM        R4 time per comment below the full LLM rewrite                 661.101<= 3722.325         yes
+greedy + LLM        S1 time grows at most linearly (log-log slope)                   1.038  <= 1.200         yes
+greedy + LLM        S2 chrF stable across workloads (max - min)                      0.029  <= 0.050         yes
+beam 3 + LLM        Q1 not toxic after the edits                                     0.980  >= 0.950         yes
+beam 3 + LLM        Q2 closer to the human rewrite than the full LLM rewrite         0.758  >= 0.646         yes
+beam 3 + LLM        Q3 closer to the human rewrite than the unchanged comment        0.785  >= 0.751         yes
+beam 3 + LLM        Q4 few words changed per comment                                 1.395  <= 2.000         yes
+beam 3 + LLM        R1 LLM calls per comment (average)                               0.325  <= 0.500         yes
+beam 3 + LLM        R2 LLM calls in any comment                                      3.000  <= 3.000         yes
+beam 3 + LLM        R3 tokens at most half of the full LLM rewrite                  25.280 <= 39.197         yes
+beam 3 + LLM        R4 time per comment below the full LLM rewrite                 577.759<= 3722.325         yes
+beam 3 + LLM        S1 time grows at most linearly (log-log slope)                   1.373  <= 1.200    NO (0/1)
+beam 3 + LLM        S2 chrF stable across workloads (max - min)                      0.027  <= 0.050         yes
+
+29 of 30 thresholds met in every workload. 'worst value' is the value furthest from its limit among the workloads;
+thresholds that compare with the full LLM rewrite are only checked where it was run (--max-rewrite).
